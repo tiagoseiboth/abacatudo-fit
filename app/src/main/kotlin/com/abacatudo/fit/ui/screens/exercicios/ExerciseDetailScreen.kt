@@ -4,15 +4,21 @@ import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -22,7 +28,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.outlined.AttachFile
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.EditNote
+import androidx.compose.material.icons.outlined.EmojiEvents
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.OpenInNew
+import androidx.compose.material.icons.outlined.PermMedia
 import androidx.compose.material.icons.outlined.PlayCircleOutline
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -36,6 +46,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -58,6 +69,9 @@ import com.abacatudo.fit.data.repository.WorkoutRepository
 import com.abacatudo.fit.domain.calc.WorkoutCalculators
 import com.abacatudo.fit.domain.model.ExerciseMediaType
 import com.abacatudo.fit.ui.components.FitCard
+import com.abacatudo.fit.ui.components.FitMetricTile
+import com.abacatudo.fit.ui.components.FitPillBadge
+import com.abacatudo.fit.ui.components.FitSectionHeader
 import com.abacatudo.fit.ui.components.LocalPhotoImage
 import com.abacatudo.fit.ui.components.SimpleLineTrendChart
 import com.abacatudo.fit.ui.components.formatEpochDateBr
@@ -65,7 +79,7 @@ import com.abacatudo.fit.ui.illustration.ExerciseDualViewIllustration
 import com.abacatudo.fit.ui.illustration.MuscleMapDiagram
 import kotlinx.coroutines.launch
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun ExerciseDetailScreen(
     exerciseId: String,
@@ -115,10 +129,15 @@ fun ExerciseDetailScreen(
     }
 
     Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        contentWindowInsets = WindowInsets.safeDrawing,
         snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
             TopAppBar(
                 title = { Text(exercise?.name ?: "Exercício") },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.background,
+                ),
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Voltar")
@@ -140,7 +159,11 @@ fun ExerciseDetailScreen(
         },
     ) { innerPadding ->
         if (exercise == null) {
-            Column(modifier = Modifier.padding(innerPadding).padding(16.dp)) {
+            Column(
+                modifier = Modifier
+                    .padding(innerPadding)
+                    .padding(16.dp),
+            ) {
                 Text("Exercício não encontrado.")
             }
             return@Scaffold
@@ -154,11 +177,27 @@ fun ExerciseDetailScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item {
-                Text(
-                    text = "${exercise.primaryMuscle.labelPtBr} • ${exercise.equipment} • ${exercise.trackingType.labelPtBr}",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    FitPillBadge(text = exercise.primaryMuscle.labelPtBr)
+                    FitPillBadge(
+                        text = exercise.equipment,
+                        containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    FitPillBadge(
+                        text = exercise.trackingType.labelPtBr,
+                        containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    FitPillBadge(
+                        text = "Descanso ${exercise.defaultRestSec}s",
+                        containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
 
             item {
@@ -174,13 +213,37 @@ fun ExerciseDetailScreen(
 
             item {
                 FitCard {
-                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("Como executar", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        FitSectionHeader(
+                            icon = Icons.Outlined.Info,
+                            title = "Como executar",
+                        )
                         Text(exercise.instructionsText, style = MaterialTheme.typography.bodyMedium)
                         if (exercise.commonMistakesText.isNotBlank()) {
-                            Spacer(Modifier.height(4.dp))
-                            Text("Erros comuns a evitar", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.error)
-                            Text(exercise.commonMistakesText, style = MaterialTheme.typography.bodySmall)
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(MaterialTheme.colorScheme.error.copy(alpha = 0.08f))
+                                    .border(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.25f), RoundedCornerShape(12.dp))
+                                    .padding(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Text(
+                                    text = "Erros comuns a evitar",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.error,
+                                )
+                                Text(
+                                    text = exercise.commonMistakesText,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                            }
                         }
                     }
                 }
@@ -189,16 +252,45 @@ fun ExerciseDetailScreen(
             if (pr != null || progressPoints.isNotEmpty()) {
                 item {
                     FitCard {
-                        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("Evolução e Recordes (PR)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            FitSectionHeader(
+                                icon = Icons.Outlined.EmojiEvents,
+                                title = "Evolução e Recordes (PR)",
+                            )
                             pr?.let {
-                                val parts = buildList {
-                                    it.maxWeightKg?.let { w -> add("Maior carga: ${WorkoutCalculators.formatWeightKg(w)}") }
-                                    it.bestEstimated1RmKg?.let { rm -> add("1RM est.: ${WorkoutCalculators.formatWeightKg(rm)}") }
-                                    it.maxReps?.let { r -> add("Máx reps: $r") }
-                                    add("Sessões: ${it.totalSessionsCount}")
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    it.maxWeightKg?.let { w ->
+                                        FitMetricTile(
+                                            value = WorkoutCalculators.formatWeightKg(w),
+                                            label = "Maior carga",
+                                            highlighted = true,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                    }
+                                    val secondary = it.bestEstimated1RmKg?.let { rm ->
+                                        WorkoutCalculators.formatWeightKg(rm) to "1RM est."
+                                    } ?: it.maxReps?.let { r ->
+                                        r.toString() to "Máx reps"
+                                    }
+                                    if (secondary != null) {
+                                        FitMetricTile(
+                                            value = secondary.first,
+                                            label = secondary.second,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                    }
+                                    FitMetricTile(
+                                        value = it.totalSessionsCount.toString(),
+                                        label = "Sessões",
+                                        modifier = Modifier.weight(1f),
+                                    )
                                 }
-                                Text(parts.joinToString(" • "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
                             }
                             if (progressPoints.isNotEmpty()) {
                                 SimpleLineTrendChart(
@@ -214,12 +306,19 @@ fun ExerciseDetailScreen(
 
             item {
                 FitCard {
-                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Anotações, descanso e vídeo externo", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        FitSectionHeader(
+                            icon = Icons.Outlined.EditNote,
+                            title = "Anotações, descanso e vídeo externo",
+                        )
                         OutlinedTextField(
                             value = notesInput,
                             onValueChange = { notesInput = it },
                             label = { Text("Anotação rápida (ex.: altura do banco, pegada)") },
+                            shape = RoundedCornerShape(14.dp),
                             maxLines = 3,
                             modifier = Modifier.fillMaxWidth(),
                         )
@@ -227,6 +326,7 @@ fun ExerciseDetailScreen(
                             value = restInput,
                             onValueChange = { restInput = it },
                             label = { Text("Descanso padrão (segundos)") },
+                            shape = RoundedCornerShape(14.dp),
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth(),
@@ -235,6 +335,7 @@ fun ExerciseDetailScreen(
                             value = videoUrlInput,
                             onValueChange = { videoUrlInput = it },
                             label = { Text("Link de vídeo (YouTube/Instagram)") },
+                            shape = RoundedCornerShape(14.dp),
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth(),
                         )
@@ -251,11 +352,13 @@ fun ExerciseDetailScreen(
                                         snackbar.showSnackbar("Alterações salvas.")
                                     }
                                 },
+                                shape = RoundedCornerShape(12.dp),
                                 modifier = Modifier.weight(1f),
                             ) { Text("Salvar anotações") }
 
                             if (videoUrlInput.startsWith("http")) {
                                 OutlinedButton(
+                                    shape = RoundedCornerShape(12.dp),
                                     onClick = {
                                         runCatching {
                                             context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(videoUrlInput.trim())))
@@ -274,21 +377,32 @@ fun ExerciseDetailScreen(
 
             item {
                 FitCard {
-                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text("Mídias locais (${mediaList.size})", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                            OutlinedButton(onClick = { mediaPicker.launch(arrayOf("image/*", "video/*")) }) {
-                                Icon(Icons.Outlined.AttachFile, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(4.dp))
-                                Text("Anexar")
-                            }
-                        }
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        FitSectionHeader(
+                            icon = Icons.Outlined.PermMedia,
+                            title = "Mídias locais",
+                            subtitle = "${mediaList.size} arquivo(s)",
+                            trailing = {
+                                OutlinedButton(
+                                    onClick = { mediaPicker.launch(arrayOf("image/*", "video/*")) },
+                                    shape = RoundedCornerShape(12.dp),
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                ) {
+                                    Icon(Icons.Outlined.AttachFile, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("Anexar")
+                                }
+                            },
+                        )
                         if (mediaList.isEmpty()) {
-                            Text("Anexe fotos, GIFs ou vídeos curtos do seu celular para consultar offline.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(
+                                text = "Anexe fotos, GIFs ou vídeos curtos do seu celular para consultar offline.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                         } else {
                             mediaList.forEach { m ->
                                 val file = mediaStore.resolveSafeRelativeFile(m.relativePath)
@@ -298,23 +412,37 @@ fun ExerciseDetailScreen(
                                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                                 ) {
                                     if (m.mediaType == ExerciseMediaType.VIDEO) {
-                                        IconButton(onClick = {
-                                            if (file != null && file.exists()) {
-                                                val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
-                                                val i = Intent(Intent.ACTION_VIEW).apply {
-                                                    setDataAndType(uri, "video/*")
-                                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                        Box(
+                                            modifier = Modifier
+                                                .size(48.dp)
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .background(MaterialTheme.colorScheme.primaryContainer),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            IconButton(onClick = {
+                                                if (file != null && file.exists()) {
+                                                    val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+                                                    val i = Intent(Intent.ACTION_VIEW).apply {
+                                                        setDataAndType(uri, "video/*")
+                                                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                                    }
+                                                    runCatching { context.startActivity(i) }
                                                 }
-                                                runCatching { context.startActivity(i) }
+                                            }) {
+                                                Icon(
+                                                    Icons.Outlined.PlayCircleOutline,
+                                                    contentDescription = "Abrir vídeo",
+                                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                )
                                             }
-                                        }) {
-                                            Icon(Icons.Outlined.PlayCircleOutline, contentDescription = "Abrir vídeo")
                                         }
                                     } else {
                                         LocalPhotoImage(
                                             file = file,
                                             contentDescription = m.mediaType.labelPtBr,
-                                            modifier = Modifier.size(52.dp).clip(RoundedCornerShape(8.dp)),
+                                            modifier = Modifier
+                                                .size(52.dp)
+                                                .clip(RoundedCornerShape(10.dp)),
                                         )
                                     }
                                     Column(modifier = Modifier.weight(1f)) {

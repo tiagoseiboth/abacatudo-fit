@@ -7,19 +7,21 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Pause
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -39,6 +41,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.abacatudo.fit.ui.theme.LocalAbacatudoFitColors
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.sin
@@ -68,15 +71,16 @@ fun ExerciseDualViewIllustration(
     )
     val phase = if (isAnimating) animPhase else 1f
 
+    val cardBorder = LocalAbacatudoFitColors.current.cardBorderColor
     Surface(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(20.dp),
         color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        border = BorderStroke(1.dp, cardBorder),
     ) {
         Column(
-            modifier = Modifier.padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -95,12 +99,22 @@ fun ExerciseDualViewIllustration(
                         color = MaterialTheme.colorScheme.primary,
                     )
                 }
-                IconButton(onClick = { isAnimating = !isAnimating }) {
-                    Icon(
-                        imageVector = if (isAnimating) Icons.Outlined.Pause else Icons.Outlined.PlayArrow,
-                        contentDescription = if (isAnimating) "Pausar animação" else "Animar execução",
-                        tint = MaterialTheme.colorScheme.primary,
-                    )
+                Surface(
+                    onClick = { isAnimating = !isAnimating },
+                    shape = RoundedCornerShape(999.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                ) {
+                    Box(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = if (isAnimating) Icons.Outlined.Pause else Icons.Outlined.PlayArrow,
+                            contentDescription = if (isAnimating) "Pausar animação" else "Animar execução",
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
                 }
             }
 
@@ -108,16 +122,19 @@ fun ExerciseDualViewIllustration(
                 FilterChip(
                     selected = selectedMode == 0,
                     onClick = { selectedMode = 0 },
+                    shape = RoundedCornerShape(999.dp),
                     label = { Text("Lado a lado") },
                 )
                 FilterChip(
                     selected = selectedMode == 1,
                     onClick = { selectedMode = 1 },
+                    shape = RoundedCornerShape(999.dp),
                     label = { Text(spec.viewA.viewLabel) },
                 )
                 FilterChip(
                     selected = selectedMode == 2,
                     onClick = { selectedMode = 2 },
+                    shape = RoundedCornerShape(999.dp),
                     label = { Text(spec.viewB.viewLabel) },
                 )
             }

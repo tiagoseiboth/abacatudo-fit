@@ -1,21 +1,46 @@
 package com.abacatudo.fit.ui.navigation
 
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ListAlt
+import androidx.compose.material.icons.automirrored.outlined.ShowChart
+import androidx.compose.material.icons.automirrored.rounded.ListAlt
+import androidx.compose.material.icons.automirrored.rounded.ShowChart
 import androidx.compose.material.icons.outlined.FitnessCenter
-import androidx.compose.material.icons.outlined.ListAlt
 import androidx.compose.material.icons.outlined.Person
-import androidx.compose.material.icons.outlined.ShowChart
+import androidx.compose.material.icons.rounded.FitnessCenter
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.ui.graphics.vector.ImageVector
 
 enum class FitBottomTab(
     val route: String,
     val label: String,
     val icon: ImageVector,
+    val selectedIcon: ImageVector,
 ) {
-    TREINAR("tab_treinar", "Treinar", Icons.Outlined.FitnessCenter),
-    EXERCICIOS("tab_exercicios", "Exercícios", Icons.Outlined.ListAlt),
-    EVOLUCAO("tab_evolucao", "Evolução", Icons.Outlined.ShowChart),
-    PERFIL("tab_perfil", "Perfil", Icons.Outlined.Person),
+    TREINAR(
+        route = "tab_treinar",
+        label = "Treinar",
+        icon = Icons.Outlined.FitnessCenter,
+        selectedIcon = Icons.Rounded.FitnessCenter,
+    ),
+    EXERCICIOS(
+        route = "tab_exercicios",
+        label = "Exercícios",
+        icon = Icons.AutoMirrored.Outlined.ListAlt,
+        selectedIcon = Icons.AutoMirrored.Rounded.ListAlt,
+    ),
+    EVOLUCAO(
+        route = "tab_evolucao",
+        label = "Evolução",
+        icon = Icons.AutoMirrored.Outlined.ShowChart,
+        selectedIcon = Icons.AutoMirrored.Rounded.ShowChart,
+    ),
+    PERFIL(
+        route = "tab_perfil",
+        label = "Perfil",
+        icon = Icons.Outlined.Person,
+        selectedIcon = Icons.Rounded.Person,
+    ),
 }
 
 object FitRoutes {

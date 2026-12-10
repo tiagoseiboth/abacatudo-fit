@@ -3,13 +3,19 @@ package com.abacatudo.fit.ui.screens.treinar
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -18,14 +24,22 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.ContentPaste
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.DirectionsRun
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.FileOpen
+import androidx.compose.material.icons.outlined.FitnessCenter
 import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.material.icons.outlined.SelfImprovement
 import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.SportsScore
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -46,10 +60,15 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import androidx.lifecycle.ViewModel
@@ -58,11 +77,17 @@ import androidx.lifecycle.viewModelScope
 import com.abacatudo.fit.data.repository.ExerciseRepository
 import com.abacatudo.fit.data.repository.WorkoutRepository
 import com.abacatudo.fit.data.transfer.TemplateTransferSerializer
+import com.abacatudo.fit.domain.calc.WorkoutCalculators
 import com.abacatudo.fit.domain.catalog.StarterWorkoutTemplates
 import com.abacatudo.fit.domain.model.Exercise
+import com.abacatudo.fit.domain.model.WorkoutCategory
 import com.abacatudo.fit.domain.model.WorkoutSession
 import com.abacatudo.fit.domain.model.WorkoutTemplate
 import com.abacatudo.fit.ui.components.FitCard
+import com.abacatudo.fit.ui.components.FitEmptyStateCard
+import com.abacatudo.fit.ui.components.FitMetricTile
+import com.abacatudo.fit.ui.components.FitPillBadge
+import com.abacatudo.fit.ui.components.MascotAvatar
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -70,12 +95,18 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.io.File
+import java.time.DayOfWeek
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.temporal.TemporalAdjusters
 
 data class TreinarUiState(
     val templates: List<WorkoutTemplate> = emptyList(),
     val exercisesById: Map<String, Exercise> = emptyMap(),
     val activeSession: WorkoutSession? = null,
     val feedbackMessage: String? = null,
+    val workoutsThisWeek: Int = 0,
+    val setsThisWeek: Int = 0,
 )
 
 class TreinarViewModel(
@@ -91,11 +122,22 @@ class TreinarViewModel(
         workoutRepository.sessionsFlow,
         feedback,
     ) { templates, exercises, sessions, msg ->
+        val weekStartMs = LocalDate.now()
+            .with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+            .atStartOfDay(ZoneId.systemDefault())
+            .toInstant()
+            .toEpochMilli()
+        val weekFinished = sessions.filter { s ->
+            val finishedAt = s.finishedAtEpochMs
+            finishedAt != null && finishedAt >= weekStartMs
+        }
         TreinarUiState(
             templates = templates,
             exercisesById = exercises.associateBy { it.id },
             activeSession = sessions.firstOrNull { it.finishedAtEpochMs == null },
             feedbackMessage = msg,
+            workoutsThisWeek = weekFinished.size,
+            setsThisWeek = weekFinished.sumOf { WorkoutCalculators.computeCompletedSetsCount(it) },
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), TreinarUiState())
 
@@ -152,6 +194,7 @@ class TreinarViewModel(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun TreinarScreen(
     viewModel: TreinarViewModel,
@@ -170,6 +213,7 @@ fun TreinarScreen(
     var showStarterPresetsDialog by remember { mutableStateOf(false) }
     var importText by remember { mutableStateOf("") }
     var shareTarget by remember { mutableStateOf<WorkoutTemplate?>(null) }
+    var deleteTarget by remember { mutableStateOf<WorkoutTemplate?>(null) }
 
     val filePicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument(),
@@ -195,6 +239,8 @@ fun TreinarScreen(
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
+        containerColor = Color.Transparent,
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         snackbarHost = { SnackbarHost(snackbar) },
     ) { innerPadding ->
         LazyColumn(
@@ -204,152 +250,330 @@ fun TreinarScreen(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            // Hero card com mascote e resumo semanal
             item {
-                Text(
-                    text = "Abacatudo Fit",
-                    style = MaterialTheme.typography.headlineSmall,
-                    color = MaterialTheme.colorScheme.primary,
-                )
-                Text(
-                    text = "Escolha uma ficha ou inicie um treino livre",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-
-            state.activeSession?.let { active ->
-                item {
-                    Surface(
-                        shape = RoundedCornerShape(18.dp),
-                        color = MaterialTheme.colorScheme.primaryContainer,
-                        modifier = Modifier.fillMaxWidth(),
+                FitCard {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(
+                                Brush.linearGradient(
+                                    colors = listOf(
+                                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
+                                        MaterialTheme.colorScheme.surface,
+                                    ),
+                                ),
+                            ),
                     ) {
-                        Row(
-                            modifier = Modifier.padding(14.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(14.dp),
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text("Treino em andamento", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-                                Text(active.title, style = MaterialTheme.typography.titleMedium)
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                            ) {
+                                MascotAvatar(size = 60.dp)
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Abacatudo Fit",
+                                        style = MaterialTheme.typography.headlineSmall,
+                                        color = MaterialTheme.colorScheme.primary,
+                                    )
+                                    Text(
+                                        text = "Pronto para evoluir hoje?",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
                             }
-                            Button(onClick = { onOpenActiveSession(active.id) }) {
-                                Text("Retomar")
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                FitMetricTile(
+                                    value = state.workoutsThisWeek.toString(),
+                                    label = "Na semana",
+                                    highlighted = state.workoutsThisWeek > 0,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                FitMetricTile(
+                                    value = state.setsThisWeek.toString(),
+                                    label = "Séries sem.",
+                                    modifier = Modifier.weight(1f),
+                                )
+                                FitMetricTile(
+                                    value = state.templates.size.toString(),
+                                    label = "Fichas",
+                                    modifier = Modifier.weight(1f),
+                                )
                             }
                         }
                     }
                 }
             }
 
-            item {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(
-                        onClick = { viewModel.startFreeWorkout(onOpenActiveSession) },
-                        modifier = Modifier.weight(1f),
+            // Banner de sessão em andamento
+            state.activeSession?.let { active ->
+                item {
+                    val doneSets = WorkoutCalculators.computeCompletedSetsCount(active)
+                    Surface(
+                        shape = RoundedCornerShape(20.dp),
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Icon(Icons.Outlined.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Treino livre")
-                    }
-                    OutlinedButton(
-                        onClick = onCreateTemplate,
-                        modifier = Modifier.weight(1f),
-                    ) {
-                        Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Nova ficha")
+                        Row(
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                FitPillBadge(
+                                    text = "Em andamento",
+                                    containerColor = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.18f),
+                                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                                )
+                                Text(
+                                    text = active.title,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = "$doneSets série(s) concluída(s)",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.85f),
+                                )
+                            }
+                            Button(
+                                onClick = { onOpenActiveSession(active.id) },
+                                shape = RoundedCornerShape(12.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = MaterialTheme.colorScheme.surface,
+                                    contentColor = MaterialTheme.colorScheme.primary,
+                                ),
+                            ) {
+                                Text("Retomar", fontWeight = FontWeight.Bold)
+                            }
+                        }
                     }
                 }
             }
 
+            // Ações rápidas
             item {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(
-                        onClick = { showImportDialog = true },
-                        modifier = Modifier.weight(1f),
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Icon(Icons.Outlined.FileOpen, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("Importar ficha")
+                        Button(
+                            onClick = { viewModel.startFreeWorkout(onOpenActiveSession) },
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp),
+                        ) {
+                            Icon(Icons.Outlined.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Treino livre", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        FilledTonalButton(
+                            onClick = onCreateTemplate,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp),
+                        ) {
+                            Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Nova ficha", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
                     }
-                    OutlinedButton(
-                        onClick = { showStarterPresetsDialog = true },
-                        modifier = Modifier.weight(1f),
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Text("Modelos A/B/C")
+                        OutlinedButton(
+                            onClick = { showImportDialog = true },
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(40.dp),
+                        ) {
+                            Icon(Icons.Outlined.FileOpen, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Importar ficha", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        OutlinedButton(
+                            onClick = { showStarterPresetsDialog = true },
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(40.dp),
+                        ) {
+                            Icon(Icons.Outlined.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Modelos A/B/C", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
                     }
                 }
             }
 
+            // Cabeçalho de fichas
             item {
-                Text(
-                    text = "Minhas fichas (${state.templates.size})",
-                    style = MaterialTheme.typography.titleMedium,
-                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = "Minhas fichas",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    FitPillBadge(text = state.templates.size.toString())
+                }
             }
 
             if (state.templates.isEmpty()) {
                 item {
-                    FitCard {
-                        Column(
-                            modifier = Modifier.padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Text("Nenhuma ficha criada ainda", style = MaterialTheme.typography.titleSmall)
-                            Text(
-                                "Toque em \"Nova ficha\", importe a ficha de um amigo ou carregue um modelo pronto (A/B/C ou Mobilidade).",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
+                    FitEmptyStateCard(
+                        showMascot = true,
+                        title = "Nenhuma ficha criada ainda",
+                        description = "Monte sua ficha personalizada, importe o arquivo de um amigo ou comece com um modelo pronto A/B/C ou Mobilidade.",
+                        actionLabel = "Carregar modelo A/B/C",
+                        onAction = { showStarterPresetsDialog = true },
+                    )
                 }
             } else {
                 items(state.templates, key = { it.id }) { tpl ->
+                    val totalTargetSets = tpl.exercises.sumOf { it.targetSetsCount }
                     FitCard {
                         Column(
                             modifier = Modifier.padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(42.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(MaterialTheme.colorScheme.primaryContainer),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        imageVector = categoryIcon(tpl.defaultCategory),
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                }
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text(tpl.name, style = MaterialTheme.typography.titleMedium)
                                     Text(
-                                        text = "${tpl.defaultCategory.labelPtBr} • ${tpl.exercises.size} exercício(s)",
+                                        text = tpl.name,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = "${tpl.defaultCategory.labelPtBr} • ${tpl.exercises.size} exerc. • $totalTargetSets séries",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                 }
                                 Row {
-                                    IconButton(onClick = { shareTarget = tpl }) {
-                                        Icon(Icons.Outlined.Share, contentDescription = "Compartilhar ficha")
+                                    IconButton(
+                                        onClick = { shareTarget = tpl },
+                                        modifier = Modifier.size(36.dp),
+                                    ) {
+                                        Icon(Icons.Outlined.Share, contentDescription = "Compartilhar ficha", modifier = Modifier.size(19.dp))
                                     }
-                                    IconButton(onClick = { onEditTemplate(tpl.id) }) {
-                                        Icon(Icons.Outlined.Edit, contentDescription = "Editar ficha")
+                                    IconButton(
+                                        onClick = { onEditTemplate(tpl.id) },
+                                        modifier = Modifier.size(36.dp),
+                                    ) {
+                                        Icon(Icons.Outlined.Edit, contentDescription = "Editar ficha", modifier = Modifier.size(19.dp))
                                     }
-                                    IconButton(onClick = { viewModel.deleteTemplate(tpl.id) }) {
-                                        Icon(Icons.Outlined.DeleteOutline, contentDescription = "Excluir", tint = MaterialTheme.colorScheme.error)
+                                    IconButton(
+                                        onClick = { deleteTarget = tpl },
+                                        modifier = Modifier.size(36.dp),
+                                    ) {
+                                        Icon(
+                                            Icons.Outlined.DeleteOutline,
+                                            contentDescription = "Excluir",
+                                            tint = MaterialTheme.colorScheme.error,
+                                            modifier = Modifier.size(19.dp),
+                                        )
                                     }
                                 }
                             }
+
                             if (tpl.description.isNotBlank()) {
-                                Text(tpl.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                            val previewNames = tpl.exercises.take(4).mapNotNull { state.exercisesById[it.exerciseId]?.name }
-                            if (previewNames.isNotEmpty()) {
                                 Text(
-                                    text = previewNames.joinToString(" • ") + if (tpl.exercises.size > 4) "…" else "",
+                                    text = tpl.description,
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
+
+                            val previewNames = tpl.exercises.take(4).mapNotNull { state.exercisesById[it.exerciseId]?.name }
+                            if (previewNames.isNotEmpty()) {
+                                val extraCount = (tpl.exercises.size - previewNames.size).coerceAtLeast(0)
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    previewNames.forEach { exName ->
+                                        Surface(
+                                            shape = RoundedCornerShape(8.dp),
+                                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
+                                        ) {
+                                            Text(
+                                                text = exName,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                            )
+                                        }
+                                    }
+                                    if (extraCount > 0) {
+                                        Surface(
+                                            shape = RoundedCornerShape(8.dp),
+                                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
+                                        ) {
+                                            Text(
+                                                text = "+$extraCount",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
                             Button(
                                 onClick = { viewModel.startFromTemplate(tpl, onOpenActiveSession) },
-                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(44.dp),
                             ) {
                                 Icon(Icons.Outlined.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(6.dp))
@@ -365,11 +589,13 @@ fun TreinarScreen(
     if (showImportDialog) {
         AlertDialog(
             onDismissRequest = { showImportDialog = false },
+            shape = RoundedCornerShape(24.dp),
             title = { Text("Importar ficha de treino") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     OutlinedButton(
                         onClick = { filePicker.launch(arrayOf("application/json", "text/plain", "*/*")) },
+                        shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Icon(Icons.Outlined.FileOpen, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -380,6 +606,7 @@ fun TreinarScreen(
                         value = importText,
                         onValueChange = { importText = it },
                         label = { Text("Ou cole o JSON da ficha aqui") },
+                        shape = RoundedCornerShape(14.dp),
                         minLines = 3,
                         maxLines = 6,
                         modifier = Modifier.fillMaxWidth(),
@@ -394,6 +621,7 @@ fun TreinarScreen(
                         showImportDialog = false
                     },
                     enabled = importText.isNotBlank(),
+                    shape = RoundedCornerShape(12.dp),
                 ) { Text("Importar") }
             },
             dismissButton = { TextButton(onClick = { showImportDialog = false }) { Text("Cancelar") } },
@@ -403,6 +631,7 @@ fun TreinarScreen(
     if (showStarterPresetsDialog) {
         AlertDialog(
             onDismissRequest = { showStarterPresetsDialog = false },
+            shape = RoundedCornerShape(24.dp),
             title = { Text("Modelos de ficha prontos") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -411,9 +640,16 @@ fun TreinarScreen(
                             viewModel.installStarterPreset(preset)
                             showStarterPresetsDialog = false
                         }) {
-                            Column(modifier = Modifier.padding(10.dp)) {
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
                                 Text(preset.name, style = MaterialTheme.typography.titleSmall)
-                                Text(preset.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(
+                                    preset.description,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
                             }
                         }
                     }
@@ -426,6 +662,7 @@ fun TreinarScreen(
     shareTarget?.let { tpl ->
         AlertDialog(
             onDismissRequest = { shareTarget = null },
+            shape = RoundedCornerShape(24.dp),
             title = { Text("Compartilhar \"${tpl.name}\"") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -444,6 +681,7 @@ fun TreinarScreen(
                             context.startActivity(android.content.Intent.createChooser(intent, "Enviar ficha"))
                             shareTarget = null
                         },
+                        shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.fillMaxWidth(),
                     ) { Text("Enviar arquivo .abafit-treino.json") }
 
@@ -452,7 +690,11 @@ fun TreinarScreen(
                             val text = TemplateTransferSerializer.exportToWhatsappText(tpl, state.exercisesById)
                             clipboard.setText(AnnotatedString(text))
                             shareTarget = null
+                            scope.launch {
+                                snackbar.showSnackbar("Resumo copiado para a área de transferência.")
+                            }
                         },
+                        shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Icon(Icons.Outlined.ContentPaste, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -464,4 +706,38 @@ fun TreinarScreen(
             confirmButton = { TextButton(onClick = { shareTarget = null }) { Text("Fechar") } },
         )
     }
+
+    deleteTarget?.let { tpl ->
+        AlertDialog(
+            onDismissRequest = { deleteTarget = null },
+            shape = RoundedCornerShape(24.dp),
+            title = { Text("Excluir ficha?") },
+            text = {
+                Text("A ficha \"${tpl.name}\" será removida. Treinos já concluídos no seu histórico serão mantidos.")
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.deleteTemplate(tpl.id)
+                        deleteTarget = null
+                    },
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError,
+                    ),
+                ) { Text("Excluir") }
+            },
+            dismissButton = { TextButton(onClick = { deleteTarget = null }) { Text("Cancelar") } },
+        )
+    }
+}
+
+private fun categoryIcon(category: WorkoutCategory): ImageVector = when (category) {
+    WorkoutCategory.STRENGTH -> Icons.Outlined.FitnessCenter
+    WorkoutCategory.CARDIO -> Icons.Outlined.FavoriteBorder
+    WorkoutCategory.RUNNING -> Icons.Outlined.DirectionsRun
+    WorkoutCategory.SPORT -> Icons.Outlined.SportsScore
+    WorkoutCategory.MOBILITY -> Icons.Outlined.SelfImprovement
+    WorkoutCategory.OTHER -> Icons.Outlined.AutoAwesome
 }

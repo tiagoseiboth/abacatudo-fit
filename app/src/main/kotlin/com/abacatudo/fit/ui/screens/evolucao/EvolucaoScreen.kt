@@ -4,17 +4,22 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -23,13 +28,20 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.ShowChart
 import androidx.compose.material.icons.outlined.AddAPhoto
+import androidx.compose.material.icons.outlined.CameraAlt
 import androidx.compose.material.icons.outlined.CloudUpload
 import androidx.compose.material.icons.outlined.Compare
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.EmojiEvents
+import androidx.compose.material.icons.outlined.MonitorWeight
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -39,11 +51,10 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -54,9 +65,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -76,6 +89,11 @@ import com.abacatudo.fit.domain.model.PendingCheckinUpload
 import com.abacatudo.fit.domain.model.ProgressPhoto
 import com.abacatudo.fit.domain.model.WorkoutSession
 import com.abacatudo.fit.ui.components.FitCard
+import com.abacatudo.fit.ui.components.FitEmptyStateCard
+import com.abacatudo.fit.ui.components.FitMetricTile
+import com.abacatudo.fit.ui.components.FitPillBadge
+import com.abacatudo.fit.ui.components.FitSectionHeader
+import com.abacatudo.fit.ui.components.FitSegmentedTabs
 import com.abacatudo.fit.ui.components.LocalPhotoImage
 import com.abacatudo.fit.ui.components.SimpleLineTrendChart
 import com.abacatudo.fit.ui.components.createCameraTempUri
@@ -192,24 +210,40 @@ fun EvolucaoScreen(
     var showPhotoDialog by remember { mutableStateOf(false) }
     var compareSelection by remember { mutableStateOf<List<ProgressPhoto>>(emptyList()) }
     var showCompareDialog by remember { mutableStateOf(false) }
+    var deleteSessionTarget by remember { mutableStateOf<WorkoutSession?>(null) }
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
+        containerColor = Color.Transparent,
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         snackbarHost = { SnackbarHost(snackbar) },
     ) { innerPadding ->
-        Column(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
-            Text(
-                text = "Evolução",
-                style = MaterialTheme.typography.headlineSmall,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.padding(start = 16.dp, top = 14.dp, bottom = 8.dp),
-            )
-
-            TabRow(selectedTabIndex = subTab) {
-                Tab(selected = subTab == 0, onClick = { subTab = 0 }, text = { Text("Treinos") })
-                Tab(selected = subTab == 1, onClick = { subTab = 1 }, text = { Text("Recordes") })
-                Tab(selected = subTab == 2, onClick = { subTab = 2 }, text = { Text("Corpo") })
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    text = "Evolução",
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                FitPillBadge(text = "${state.finishedSessions.size} treino(s)")
             }
+
+            FitSegmentedTabs(
+                options = listOf("Treinos", "Recordes", "Corpo"),
+                selectedIndex = subTab,
+                onSelect = { subTab = it },
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+            )
 
             when (subTab) {
                 0 -> LazyColumn(
@@ -219,20 +253,38 @@ fun EvolucaoScreen(
                 ) {
                     if (state.pendingCheckins.isNotEmpty()) {
                         item {
-                            FitCard {
+                            FitCard(
+                                containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
+                            ) {
                                 Row(
                                     modifier = Modifier.padding(12.dp),
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                                 ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(36.dp)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(MaterialTheme.colorScheme.primaryContainer),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Icon(
+                                            Icons.Outlined.CloudUpload,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    }
                                     Text(
-                                        text = "${state.pendingCheckins.size} check-in(s) pendente(s) de envio",
+                                        text = "${state.pendingCheckins.size} check-in(s) aguardando envio",
                                         style = MaterialTheme.typography.bodySmall,
+                                        fontWeight = FontWeight.Medium,
                                         modifier = Modifier.weight(1f),
                                     )
-                                    OutlinedButton(onClick = viewModel::retryPendingCheckins) {
-                                        Icon(Icons.Outlined.CloudUpload, contentDescription = null, modifier = Modifier.size(16.dp))
-                                        Spacer(Modifier.width(4.dp))
+                                    OutlinedButton(
+                                        onClick = viewModel::retryPendingCheckins,
+                                        shape = RoundedCornerShape(10.dp),
+                                    ) {
                                         Text("Reenviar")
                                     }
                                 }
@@ -240,37 +292,125 @@ fun EvolucaoScreen(
                         }
                     }
 
+                    if (state.finishedSessions.isNotEmpty()) {
+                        item {
+                            val totalSets = state.finishedSessions.sumOf { WorkoutCalculators.computeCompletedSetsCount(it) }
+                            val latestVol = WorkoutCalculators.computeSessionVolumeKg(state.finishedSessions.first())
+                            FitCard {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(12.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    FitMetricTile(
+                                        value = state.finishedSessions.size.toString(),
+                                        label = "Treinos",
+                                        highlighted = true,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    FitMetricTile(
+                                        value = totalSets.toString(),
+                                        label = "Séries totais",
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    FitMetricTile(
+                                        value = WorkoutCalculators.formatWeightKg(latestVol),
+                                        label = "Último volume",
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                }
+                            }
+                        }
+                    }
+
                     if (state.finishedSessions.isEmpty()) {
                         item {
-                            Text("Nenhum treino concluído ainda.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            FitEmptyStateCard(
+                                showMascot = true,
+                                title = "Nenhum treino concluído ainda",
+                                description = "Quando você finalizar um treino, ele aparecerá aqui com estatísticas, séries e opção de check-in.",
+                            )
                         }
                     } else {
                         items(state.finishedSessions, key = { it.id }) { sess ->
                             val setsCount = WorkoutCalculators.computeCompletedSetsCount(sess)
                             val vol = WorkoutCalculators.computeSessionVolumeKg(sess)
+                            val durMin = (sess.durationSec / 60).coerceAtLeast(1)
                             FitCard(onClick = { onOpenSessionDetail(sess.id) }) {
-                                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(sess.title, style = MaterialTheme.typography.titleMedium)
+                                Column(
+                                    modifier = Modifier.padding(14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.Top,
+                                    ) {
+                                        Column(
+                                            modifier = Modifier.weight(1f),
+                                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                                        ) {
                                             Text(
-                                                text = "${formatEpochDateTimeBr(sess.startedAtEpochMs)} • ${sess.category.labelPtBr}",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                text = sess.title,
+                                                style = MaterialTheme.typography.titleMedium,
+                                                fontWeight = FontWeight.Bold,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            ) {
+                                                Text(
+                                                    text = formatEpochDateTimeBr(sess.startedAtEpochMs),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                )
+                                                FitPillBadge(
+                                                    text = sess.category.labelPtBr,
+                                                    containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                                                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                )
+                                            }
+                                        }
+                                        IconButton(
+                                            onClick = { deleteSessionTarget = sess },
+                                            modifier = Modifier.size(34.dp),
+                                        ) {
+                                            Icon(
+                                                Icons.Outlined.DeleteOutline,
+                                                contentDescription = "Excluir",
+                                                tint = MaterialTheme.colorScheme.error,
+                                                modifier = Modifier.size(19.dp),
                                             )
                                         }
-                                        IconButton(onClick = { viewModel.deleteSession(sess.id) }) {
-                                            Icon(Icons.Outlined.DeleteOutline, contentDescription = "Excluir", tint = MaterialTheme.colorScheme.error)
-                                        }
                                     }
-                                    Text(
-                                        text = "$setsCount série(s) • ${sess.durationSec / 60} min • ${WorkoutCalculators.formatWeightKg(vol)}",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.primary,
-                                    )
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        FitPillBadge(text = "$setsCount série(s)")
+                                        FitPillBadge(
+                                            text = "${durMin} min",
+                                            containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                                            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                        FitPillBadge(
+                                            text = WorkoutCalculators.formatWeightKg(vol),
+                                            containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                                            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
                                     if (sess.linkedCheckinId == null) {
-                                        TextButton(onClick = { onPostSessionCheckin(sess.id) }) {
-                                            Text("Postar foto nos grupos do Abacatudo")
+                                        FilledTonalButton(
+                                            onClick = { onPostSessionCheckin(sess.id) },
+                                            shape = RoundedCornerShape(12.dp),
+                                            modifier = Modifier.fillMaxWidth(),
+                                        ) {
+                                            Icon(Icons.Outlined.CameraAlt, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Spacer(Modifier.width(6.dp))
+                                            Text("Postar check-in nos grupos")
                                         }
                                     }
                                 }
@@ -286,21 +426,82 @@ fun EvolucaoScreen(
                 ) {
                     if (state.prs.isEmpty()) {
                         item {
-                            Text("Conclua séries para acompanhar seus recordes pessoais.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            FitEmptyStateCard(
+                                icon = Icons.Outlined.EmojiEvents,
+                                title = "Sem recordes registrados",
+                                description = "Conclua séries nos seus treinos para acompanhar seus recordes pessoais (carga máx, 1RM e reps).",
+                            )
                         }
                     } else {
                         items(state.prs, key = { it.exerciseId }) { pr ->
                             FitCard(onClick = { onOpenExerciseDetail(pr.exerciseId) }) {
-                                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    Text(pr.exerciseName, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                                    val stats = buildList {
-                                        pr.maxWeightKg?.let { add("Carga máx: ${WorkoutCalculators.formatWeightKg(it)}") }
-                                        pr.bestEstimated1RmKg?.let { add("1RM est.: ${WorkoutCalculators.formatWeightKg(it)}") }
-                                        pr.maxReps?.let { add("Máx reps: $it") }
-                                        pr.maxDurationSec?.let { add("Máx tempo: ${WorkoutCalculators.formatDurationMmSs(it)}") }
+                                Row(
+                                    modifier = Modifier.padding(14.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(40.dp)
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(MaterialTheme.colorScheme.primaryContainer),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.EmojiEvents,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                            modifier = Modifier.size(20.dp),
+                                        )
                                     }
-                                    Text(stats.joinToString(" • "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
-                                    Text("${pr.totalSessionsCount} sessão(ões) registrada(s)", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        Text(
+                                            text = pr.exerciseName,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.Bold,
+                                        )
+                                        FlowRow(
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                                        ) {
+                                            pr.maxWeightKg?.let { FitPillBadge(text = "Máx ${WorkoutCalculators.formatWeightKg(it)}") }
+                                            pr.bestEstimated1RmKg?.let {
+                                                FitPillBadge(
+                                                    text = "1RM ${WorkoutCalculators.formatWeightKg(it)}",
+                                                    containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                                                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                )
+                                            }
+                                            pr.maxReps?.let {
+                                                FitPillBadge(
+                                                    text = "$it reps",
+                                                    containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                                                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                )
+                                            }
+                                            pr.maxDurationSec?.let {
+                                                FitPillBadge(
+                                                    text = WorkoutCalculators.formatDurationMmSs(it),
+                                                    containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                                                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                )
+                                            }
+                                        }
+                                        Text(
+                                            text = "${pr.totalSessionsCount} sessão(ões) registrada(s)",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                    Icon(
+                                        imageVector = Icons.Rounded.ChevronRight,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(18.dp),
+                                    )
                                 }
                             }
                         }
@@ -313,14 +514,29 @@ fun EvolucaoScreen(
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     item {
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(onClick = { showMeasureDialog = true }, modifier = Modifier.weight(1f)) {
-                                Text("+ Peso / Medidas")
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Button(
+                                onClick = { showMeasureDialog = true },
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(46.dp),
+                            ) {
+                                Text("Peso / Medidas")
                             }
-                            OutlinedButton(onClick = { showPhotoDialog = true }, modifier = Modifier.weight(1f)) {
+                            FilledTonalButton(
+                                onClick = { showPhotoDialog = true },
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(46.dp),
+                            ) {
                                 Icon(Icons.Outlined.AddAPhoto, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(4.dp))
-                                Text("+ Foto progresso")
+                                Spacer(Modifier.width(6.dp))
+                                Text("Foto progresso")
                             }
                         }
                     }
@@ -329,8 +545,14 @@ fun EvolucaoScreen(
                     if (weightPoints.isNotEmpty()) {
                         item {
                             FitCard {
-                                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    Text("Evolução do peso corporal", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                                Column(
+                                    modifier = Modifier.padding(14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    FitSectionHeader(
+                                        icon = Icons.AutoMirrored.Outlined.ShowChart,
+                                        title = "Evolução do peso corporal",
+                                    )
                                     SimpleLineTrendChart(
                                         values = weightPoints.mapNotNull { it.weightKg },
                                         labels = weightPoints.map { formatIsoDateBr(it.measuredDate) },
@@ -341,6 +563,16 @@ fun EvolucaoScreen(
                         }
                     }
 
+                    if (state.progressPhotos.isEmpty() && state.measurements.isEmpty()) {
+                        item {
+                            FitEmptyStateCard(
+                                icon = Icons.Outlined.MonitorWeight,
+                                title = "Comece a acompanhar seu corpo",
+                                description = "Registre peso, circunferências e fotos de progresso para comparar sua evolução ao longo do tempo.",
+                            )
+                        }
+                    }
+
                     if (state.progressPhotos.size >= 2) {
                         item {
                             Row(
@@ -348,10 +580,15 @@ fun EvolucaoScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Text("Fotos de progresso (${state.progressPhotos.size})", style = MaterialTheme.typography.titleSmall)
+                                Text(
+                                    text = "Fotos de progresso (${state.progressPhotos.size})",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                )
                                 OutlinedButton(
                                     onClick = { showCompareDialog = true },
                                     enabled = compareSelection.size == 2,
+                                    shape = RoundedCornerShape(12.dp),
                                 ) {
                                     Icon(Icons.Outlined.Compare, contentDescription = null, modifier = Modifier.size(16.dp))
                                     Spacer(Modifier.width(4.dp))
@@ -363,20 +600,51 @@ fun EvolucaoScreen(
 
                     items(state.progressPhotos, key = { it.id }) { photo ->
                         val selected = photo in compareSelection
-                        FitCard {
+                        FitCard(
+                            borderColor = if (selected) MaterialTheme.colorScheme.primary else com.abacatudo.fit.ui.theme.LocalAbacatudoFitColors.current.cardBorderColor,
+                            borderWidth = if (selected) 2.dp else 1.dp,
+                        ) {
                             Row(
                                 modifier = Modifier.padding(12.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
                                 LocalPhotoImage(
                                     file = mediaStore.resolveSafeRelativeFile(photo.relativePath),
                                     contentDescription = photo.poseTag.labelPtBr,
-                                    modifier = Modifier.size(72.dp).clip(RoundedCornerShape(10.dp)),
+                                    modifier = Modifier
+                                        .size(82.dp)
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .then(
+                                            if (selected) {
+                                                Modifier.border(2.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(14.dp))
+                                            } else {
+                                                Modifier
+                                            },
+                                        ),
                                 )
-                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    Text("${photo.poseTag.labelPtBr} • ${formatIsoDateBr(photo.takenDate)}", style = MaterialTheme.typography.titleSmall)
-                                    if (photo.notes.isNotBlank()) Text(photo.notes, style = MaterialTheme.typography.bodySmall)
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(5.dp),
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        FitPillBadge(text = photo.poseTag.labelPtBr)
+                                        Text(
+                                            text = formatIsoDateBr(photo.takenDate),
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                        )
+                                    }
+                                    if (photo.notes.isNotBlank()) {
+                                        Text(
+                                            text = photo.notes,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
                                     FilterChip(
                                         selected = selected,
                                         onClick = {
@@ -386,6 +654,7 @@ fun EvolucaoScreen(
                                                 else -> compareSelection + photo
                                             }
                                         },
+                                        shape = RoundedCornerShape(999.dp),
                                         label = { Text(if (selected) "Selecionada" else "Comparar") },
                                     )
                                 }
@@ -399,22 +668,42 @@ fun EvolucaoScreen(
                     items(state.measurements, key = { it.id }) { m ->
                         FitCard {
                             Row(
-                                modifier = Modifier.padding(12.dp),
+                                modifier = Modifier.padding(14.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween,
                             ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(formatIsoDateBr(m.measuredDate), style = MaterialTheme.typography.titleSmall)
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Text(
+                                        text = formatIsoDateBr(m.measuredDate),
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                    )
                                     val details = buildList {
-                                        m.weightKg?.let { add("Peso: ${formatDecimalPtBr(it)} kg") }
-                                        m.bodyFatPercent?.let { add("Gordura: ${formatDecimalPtBr(it)}%") }
-                                        m.waistCm?.let { add("Cintura: ${formatDecimalPtBr(it)} cm") }
-                                        m.armCm?.let { add("Braço: ${formatDecimalPtBr(it)} cm") }
-                                        m.chestCm?.let { add("Peito: ${formatDecimalPtBr(it)} cm") }
-                                        m.thighCm?.let { add("Coxa: ${formatDecimalPtBr(it)} cm") }
+                                        m.weightKg?.let { add("Peso ${formatDecimalPtBr(it)} kg") }
+                                        m.bodyFatPercent?.let { add("Gordura ${formatDecimalPtBr(it)}%") }
+                                        m.waistCm?.let { add("Cintura ${formatDecimalPtBr(it)} cm") }
+                                        m.armCm?.let { add("Braço ${formatDecimalPtBr(it)} cm") }
+                                        m.chestCm?.let { add("Peito ${formatDecimalPtBr(it)} cm") }
+                                        m.thighCm?.let { add("Coxa ${formatDecimalPtBr(it)} cm") }
                                     }
-                                    Text(details.joinToString(" • "), style = MaterialTheme.typography.bodySmall)
-                                    if (m.notes.isNotBlank()) Text(m.notes, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                                    ) {
+                                        details.forEachIndexed { i, d ->
+                                            FitPillBadge(
+                                                text = d,
+                                                containerColor = if (i == 0) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+                                                contentColor = if (i == 0) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
+                                    }
+                                    if (m.notes.isNotBlank()) {
+                                        Text(m.notes, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
                                 }
                                 IconButton(onClick = { viewModel.deleteMeasurement(m.id) }) {
                                     Icon(Icons.Outlined.DeleteOutline, contentDescription = "Excluir", tint = MaterialTheme.colorScheme.error)
@@ -453,6 +742,7 @@ fun EvolucaoScreen(
         val sorted = compareSelection.sortedBy { it.takenDate }
         AlertDialog(
             onDismissRequest = { showCompareDialog = false },
+            shape = RoundedCornerShape(24.dp),
             title = { Text("Comparação de progresso") },
             text = {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -461,16 +751,42 @@ fun EvolucaoScreen(
                             LocalPhotoImage(
                                 file = mediaStore.resolveSafeRelativeFile(p.relativePath),
                                 contentDescription = p.poseTag.labelPtBr,
-                                modifier = Modifier.fillMaxWidth().height(190.dp).clip(RoundedCornerShape(12.dp)),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(190.dp)
+                                    .clip(RoundedCornerShape(14.dp)),
                             )
-                            Spacer(Modifier.height(4.dp))
+                            Spacer(Modifier.height(6.dp))
                             Text(formatIsoDateBr(p.takenDate), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-                            Text(p.poseTag.labelPtBr, style = MaterialTheme.typography.labelSmall)
+                            Text(p.poseTag.labelPtBr, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }
             },
             confirmButton = { TextButton(onClick = { showCompareDialog = false }) { Text("Fechar") } },
+        )
+    }
+
+    deleteSessionTarget?.let { sess ->
+        AlertDialog(
+            onDismissRequest = { deleteSessionTarget = null },
+            shape = RoundedCornerShape(24.dp),
+            title = { Text("Excluir treino do histórico?") },
+            text = { Text("O treino \"${sess.title}\" será removido permanentemente deste aparelho.") },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.deleteSession(sess.id)
+                        deleteSessionTarget = null
+                    },
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError,
+                    ),
+                ) { Text("Excluir") }
+            },
+            dismissButton = { TextButton(onClick = { deleteSessionTarget = null }) { Text("Cancelar") } },
         )
     }
 }
@@ -492,26 +808,30 @@ private fun AddMeasurementDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        shape = RoundedCornerShape(24.dp),
         title = { Text("Registrar peso e medidas") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    OutlinedTextField(value = weight, onValueChange = { weight = it }, label = { Text("Peso (kg)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true, modifier = Modifier.weight(1f))
-                    OutlinedTextField(value = bf, onValueChange = { bf = it }, label = { Text("% Gordura") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true, modifier = Modifier.weight(1f))
+                    OutlinedTextField(value = weight, onValueChange = { weight = it }, label = { Text("Peso (kg)") }, shape = RoundedCornerShape(12.dp), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true, modifier = Modifier.weight(1f))
+                    OutlinedTextField(value = bf, onValueChange = { bf = it }, label = { Text("% Gordura") }, shape = RoundedCornerShape(12.dp), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true, modifier = Modifier.weight(1f))
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    OutlinedTextField(value = waist, onValueChange = { waist = it }, label = { Text("Cintura (cm)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true, modifier = Modifier.weight(1f))
-                    OutlinedTextField(value = arm, onValueChange = { arm = it }, label = { Text("Braço (cm)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true, modifier = Modifier.weight(1f))
+                    OutlinedTextField(value = waist, onValueChange = { waist = it }, label = { Text("Cintura (cm)") }, shape = RoundedCornerShape(12.dp), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true, modifier = Modifier.weight(1f))
+                    OutlinedTextField(value = arm, onValueChange = { arm = it }, label = { Text("Braço (cm)") }, shape = RoundedCornerShape(12.dp), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true, modifier = Modifier.weight(1f))
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    OutlinedTextField(value = chest, onValueChange = { chest = it }, label = { Text("Peito (cm)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true, modifier = Modifier.weight(1f))
-                    OutlinedTextField(value = thigh, onValueChange = { thigh = it }, label = { Text("Coxa (cm)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true, modifier = Modifier.weight(1f))
+                    OutlinedTextField(value = chest, onValueChange = { chest = it }, label = { Text("Peito (cm)") }, shape = RoundedCornerShape(12.dp), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true, modifier = Modifier.weight(1f))
+                    OutlinedTextField(value = thigh, onValueChange = { thigh = it }, label = { Text("Coxa (cm)") }, shape = RoundedCornerShape(12.dp), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true, modifier = Modifier.weight(1f))
                 }
-                OutlinedTextField(value = notes, onValueChange = { notes = it }, label = { Text("Notas") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = notes, onValueChange = { notes = it }, label = { Text("Notas") }, shape = RoundedCornerShape(12.dp), singleLine = true, modifier = Modifier.fillMaxWidth())
             }
         },
         confirmButton = {
-            Button(onClick = { onSave(d(weight), d(bf), d(waist), d(arm), d(chest), d(thigh), notes) }) { Text("Salvar") }
+            Button(
+                onClick = { onSave(d(weight), d(bf), d(waist), d(arm), d(chest), d(thigh), notes) },
+                shape = RoundedCornerShape(12.dp),
+            ) { Text("Salvar") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } },
     )
@@ -551,12 +871,18 @@ private fun AddProgressPhotoDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        shape = RoundedCornerShape(24.dp),
         title = { Text("Nova foto de progresso") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     BodyPoseTag.entries.forEach { p ->
-                        FilterChip(selected = pose == p, onClick = { pose = p }, label = { Text(p.labelPtBr) })
+                        FilterChip(
+                            selected = pose == p,
+                            onClick = { pose = p },
+                            shape = RoundedCornerShape(999.dp),
+                            label = { Text(p.labelPtBr) },
+                        )
                     }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -566,23 +892,37 @@ private fun AddProgressPhotoDialog(
                             pendingUri = uri
                             cam.launch(uri)
                         },
+                        shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.weight(1f),
                     ) { Text("Câmera") }
                     OutlinedButton(
                         onClick = { gal.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                        shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.weight(1f),
                     ) { Text("Galeria") }
                 }
                 if (photoBytes != null) {
-                    Text("Foto pronta (${(photoBytes?.size ?: 0) / 1024} KB)", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium)
+                    Text(
+                        text = "Foto pronta (${(photoBytes?.size ?: 0) / 1024} KB)",
+                        color = MaterialTheme.colorScheme.primary,
+                        style = MaterialTheme.typography.labelMedium,
+                    )
                 }
-                OutlinedTextField(value = notes, onValueChange = { notes = it }, label = { Text("Notas (ex.: em jejum)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(
+                    value = notes,
+                    onValueChange = { notes = it },
+                    label = { Text("Notas (ex.: em jejum)") },
+                    shape = RoundedCornerShape(12.dp),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
             }
         },
         confirmButton = {
             Button(
                 onClick = { photoBytes?.let { onSave(pose, it, notes) } },
                 enabled = photoBytes != null,
+                shape = RoundedCornerShape(12.dp),
             ) { Text("Salvar foto") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } },
@@ -601,9 +941,14 @@ fun SessionDetailScreen(
     val session = sessions.firstOrNull { it.id == sessionId }
 
     Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        contentWindowInsets = WindowInsets.safeDrawing,
         topBar = {
             TopAppBar(
                 title = { Text(session?.title ?: "Detalhes da sessão") },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.background,
+                ),
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Voltar")
@@ -613,40 +958,94 @@ fun SessionDetailScreen(
         },
     ) { innerPadding ->
         if (session == null) {
-            Column(Modifier.padding(innerPadding).padding(16.dp)) { Text("Sessão não encontrada.") }
+            Column(
+                modifier = Modifier
+                    .padding(innerPadding)
+                    .padding(16.dp),
+            ) {
+                Text("Sessão não encontrada.")
+            }
             return@Scaffold
         }
         LazyColumn(
-            modifier = Modifier.fillMaxSize().padding(innerPadding),
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding),
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             item {
+                val sets = WorkoutCalculators.computeCompletedSetsCount(session)
+                val vol = WorkoutCalculators.computeSessionVolumeKg(session)
+                val durMin = (session.durationSec / 60).coerceAtLeast(1)
                 FitCard {
-                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(formatEpochDateTimeBr(session.startedAtEpochMs), style = MaterialTheme.typography.labelMedium)
-                        val sets = WorkoutCalculators.computeCompletedSetsCount(session)
-                        val vol = WorkoutCalculators.computeSessionVolumeKg(session)
-                        Text("$sets série(s) • ${session.durationSec / 60} min • ${WorkoutCalculators.formatWeightKg(vol)}", color = MaterialTheme.colorScheme.primary)
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text(formatEpochDateTimeBr(session.startedAtEpochMs), style = MaterialTheme.typography.labelMedium)
+                            FitPillBadge(text = session.category.labelPtBr)
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            FitMetricTile(value = sets.toString(), label = "Séries", highlighted = true, modifier = Modifier.weight(1f))
+                            FitMetricTile(value = "${durMin} min", label = "Duração", modifier = Modifier.weight(1f))
+                            FitMetricTile(value = WorkoutCalculators.formatWeightKg(vol), label = "Volume", modifier = Modifier.weight(1f))
+                        }
                         if (session.linkedCheckinId == null) {
-                            Spacer(Modifier.height(4.dp))
-                            Button(onClick = { onPostCheckin(session.id) }, modifier = Modifier.fillMaxWidth()) {
+                            Button(
+                                onClick = { onPostCheckin(session.id) },
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Icon(Icons.Outlined.CameraAlt, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
                                 Text("Confirmar com foto e postar nos grupos")
                             }
                         }
                     }
                 }
             }
+
             items(session.exercises, key = { it.id }) { ex ->
+                val doneSets = ex.sets.filter { it.isCompleted }
                 FitCard {
-                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
                         Text(ex.exerciseNameSnapshot, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                        ex.sets.filter { it.isCompleted }.forEach { set ->
-                            Text(
-                                text = "• ${WorkoutCalculators.formatSetShortSummary(set, ex.trackingTypeSnapshot)}" +
-                                    (if (set.effortType != null && set.effortValue != null) " (${set.effortType.labelPtBr} ${set.effortValue})" else ""),
-                                style = MaterialTheme.typography.bodySmall,
-                            )
+                        doneSets.forEachIndexed { idx, set ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
+                                    .padding(horizontal = 10.dp, vertical = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                FitPillBadge(text = "${idx + 1}")
+                                Text(
+                                    text = WorkoutCalculators.formatSetShortSummary(set, ex.trackingTypeSnapshot),
+                                    style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                                    fontWeight = FontWeight.Medium,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                if (set.effortType != null && set.effortValue != null) {
+                                    FitPillBadge(
+                                        text = "${set.effortType.labelPtBr} ${set.effortValue}",
+                                        containerColor = MaterialTheme.colorScheme.surface,
+                                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
                         }
                     }
                 }

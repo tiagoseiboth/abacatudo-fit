@@ -87,6 +87,7 @@ fun AppUpdateDialogHost(
             val manifest = status.manifest
             AlertDialog(
                 onDismissRequest = manager::dismissDialog,
+                shape = RoundedCornerShape(24.dp),
                 icon = { Icon(Icons.Outlined.SystemUpdate, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
                 title = { Text("Nova atualização disponível") },
                 text = {
@@ -143,6 +144,7 @@ fun AppUpdateDialogHost(
             val progressFraction = if (total > 0L) (status.bytesRead.toFloat() / total.toFloat()).coerceIn(0f, 1f) else null
             AlertDialog(
                 onDismissRequest = {},
+                shape = RoundedCornerShape(24.dp),
                 icon = { Icon(Icons.Outlined.Download, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
                 title = { Text("Baixando v${status.manifest.versionName}...") },
                 text = {
@@ -169,6 +171,7 @@ fun AppUpdateDialogHost(
             }
             AlertDialog(
                 onDismissRequest = manager::dismissDialog,
+                shape = RoundedCornerShape(24.dp),
                 icon = { Icon(Icons.Outlined.SystemUpdate, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
                 title = {
                     Text(if (status.needsInstallPermission) "Permitir instalação" else "Atualização v${status.manifest.versionName} pronta")
@@ -199,6 +202,7 @@ fun AppUpdateDialogHost(
             val manifest = status.manifest
             AlertDialog(
                 onDismissRequest = manager::dismissDialog,
+                shape = RoundedCornerShape(24.dp),
                 icon = { Icon(Icons.Outlined.ErrorOutline, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
                 title = { Text("Não foi possível atualizar") },
                 text = {

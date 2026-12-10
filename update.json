@@ -1,17 +1,17 @@
 {
-  "versionCode": 1,
-  "versionName": "1.0.0",
-  "tag": "v1.0.0",
-  "publishedAt": "2026-12-10T04:29:21Z",
-  "apkUrl": "https://github.com/tiagoseiboth/abacatudo-fit/releases/download/v1.0.0/abacatudo-fit-v1.0.0.apk",
-  "apkSizeBytes": 14612690,
-  "apkSha256": "4102e92d123e5248ba4caabc9c8737f72330545ed5ea26a4d047279b65280a7e",
-  "releaseUrl": "https://github.com/tiagoseiboth/abacatudo-fit/releases/tag/v1.0.0",
+  "versionCode": 2,
+  "versionName": "1.0.1",
+  "tag": "v1.0.1",
+  "publishedAt": "2026-12-10T16:55:07Z",
+  "apkUrl": "https://github.com/tiagoseiboth/abacatudo-fit/releases/download/v1.0.1/abacatudo-fit-v1.0.1.apk",
+  "apkSizeBytes": 15188722,
+  "apkSha256": "735b4f6a4ec127d7da41947e058962d6ae32b1a397c11d1b31049f49b99a95e8",
+  "releaseUrl": "https://github.com/tiagoseiboth/abacatudo-fit/releases/tag/v1.0.1",
   "changelog": [
-    "Lançamento inicial do Abacatudo Fit v1.0.0",
-    "Treinos offline-first com registro de séries, carga, RPE/RIR, superséries e timer em segundo plano",
-    "Catálogo em pt-BR com ilustrações vetoriais em dois ângulos, mapa muscular, alongamento e mobilidade",
-    "Evolução com fotos de progresso, mídias locais, backup .zip e nuvem Supabase (incluindo fotos de check-in)",
-    "Autoatualização assinada via GitHub Releases"
+    "Novo ícone oficial e mascote do Abacatudo Fit no aplicativo",
+    "Redesign completo mantendo a paleta clássica Abacatudo (claro e escuro)",
+    "Nova home com mascote, resumo semanal de treinos/séries e cartões de fichas aprimorados",
+    "Tela de treino ativo mais ergonômica com campos numéricos compactos e barra de progresso",
+    "Gráficos com gradiente, abas segmentadas em Evolução, busca refinada e ajustes de barra do sistema"
   ]
 }

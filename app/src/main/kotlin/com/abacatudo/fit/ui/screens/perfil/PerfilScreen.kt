@@ -3,22 +3,31 @@ package com.abacatudo.fit.ui.screens.perfil
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.CloudDone
+import androidx.compose.material.icons.outlined.FolderZip
+import androidx.compose.material.icons.outlined.PersonOutline
+import androidx.compose.material.icons.outlined.SystemUpdate
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -34,10 +43,11 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -60,6 +70,11 @@ import com.abacatudo.fit.data.transfer.ZipBackupManager
 import com.abacatudo.fit.domain.model.AbacatudoGroup
 import com.abacatudo.fit.domain.model.ThemeMode
 import com.abacatudo.fit.ui.components.FitCard
+import com.abacatudo.fit.ui.components.FitPillBadge
+import com.abacatudo.fit.ui.components.FitSectionHeader
+import com.abacatudo.fit.ui.components.FitSegmentedTabs
+import com.abacatudo.fit.ui.components.MascotAvatar
+import com.abacatudo.fit.ui.theme.LocalAbacatudoFitColors
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -217,7 +232,6 @@ class PerfilViewModel(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun PerfilScreen(
     viewModel: PerfilViewModel,
@@ -227,6 +241,7 @@ fun PerfilScreen(
     val updateState by viewModel.updateState.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
     val context = LocalContext.current
+    val extras = LocalAbacatudoFitColors.current
 
     var emailInput by remember { mutableStateOf("") }
     var passwordInput by remember { mutableStateOf("") }
@@ -260,52 +275,127 @@ fun PerfilScreen(
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
+        containerColor = Color.Transparent,
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         snackbarHost = { SnackbarHost(snackbar) },
     ) { innerPadding ->
         LazyColumn(
-            modifier = Modifier.fillMaxSize().padding(innerPadding),
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding),
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            // Cartão de identidade com mascote e status da conta
             item {
-                Text(
-                    text = "Perfil e Configurações",
-                    style = MaterialTheme.typography.headlineSmall,
-                    color = MaterialTheme.colorScheme.primary,
-                )
+                FitCard {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(
+                                Brush.linearGradient(
+                                    colors = listOf(
+                                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
+                                        MaterialTheme.colorScheme.surface,
+                                    ),
+                                ),
+                            ),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(16.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        ) {
+                            MascotAvatar(size = 62.dp)
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Text(
+                                        text = "Abacatudo Fit",
+                                        style = MaterialTheme.typography.titleLarge,
+                                        color = MaterialTheme.colorScheme.primary,
+                                    )
+                                    FitPillBadge(text = "v${updateState.currentVersionName}")
+                                }
+                                Text(
+                                    text = state.authSession?.email ?: "Modo offline ativo",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                }
             }
 
             // Conta opcional do Abacatudo
             item {
                 FitCard {
-                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Conta Abacatudo (opcional)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        FitSectionHeader(
+                            icon = Icons.Outlined.PersonOutline,
+                            title = "Conta Abacatudo",
+                            subtitle = "Opcional · grupos e nuvem",
+                        )
                         if (state.authSession == null) {
                             Text(
-                                "Use a mesma conta do Abacatudo Receitas para publicar treinos nos grupos e salvar backup na nuvem.",
+                                text = "Use a mesma conta do Abacatudo Receitas para publicar treinos nos grupos e salvar backup na nuvem.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
-                            OutlinedTextField(value = emailInput, onValueChange = { emailInput = it }, label = { Text("E-mail") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                            OutlinedTextField(
+                                value = emailInput,
+                                onValueChange = { emailInput = it },
+                                label = { Text("E-mail") },
+                                shape = RoundedCornerShape(14.dp),
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
                             OutlinedTextField(
                                 value = passwordInput,
                                 onValueChange = { passwordInput = it },
                                 label = { Text("Senha") },
                                 visualTransformation = PasswordVisualTransformation(),
+                                shape = RoundedCornerShape(14.dp),
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth(),
                             )
                             Button(
                                 onClick = { viewModel.signIn(emailInput, passwordInput) },
                                 enabled = emailInput.isNotBlank() && passwordInput.isNotBlank() && !state.isBusy,
+                                shape = RoundedCornerShape(12.dp),
                                 modifier = Modifier.fillMaxWidth(),
                             ) { Text("Entrar") }
                         } else {
-                            Text("Conectado: ${state.authSession?.email}", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
-                            Text("${state.groups.size} grupo(s) disponível(is): ${state.groups.joinToString { it.name }}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(
+                                text = "Conectado: ${state.authSession?.email}",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            Text(
+                                text = "${state.groups.size} grupo(s) disponível(is): ${state.groups.joinToString { it.name }}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                OutlinedButton(onClick = viewModel::refreshGroups, modifier = Modifier.weight(1f)) { Text("Atualizar grupos") }
-                                OutlinedButton(onClick = viewModel::signOut, modifier = Modifier.weight(1f)) { Text("Sair") }
+                                FilledTonalButton(
+                                    onClick = viewModel::refreshGroups,
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier.weight(1f),
+                                ) { Text("Atualizar grupos") }
+                                OutlinedButton(
+                                    onClick = viewModel::signOut,
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier.weight(1f),
+                                ) { Text("Sair") }
                             }
                         }
                     }
@@ -315,10 +405,17 @@ fun PerfilScreen(
             // Backup na nuvem (Supabase)
             item {
                 FitCard {
-                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Backup na nuvem (Supabase)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        FitSectionHeader(
+                            icon = Icons.Outlined.CloudDone,
+                            title = "Backup na nuvem",
+                            subtitle = "Supabase · automático no Wi-Fi",
+                        )
                         Text(
-                            "Inclui treinos, fichas, medidas, fotos de progresso, mídias e fotos de check-in. Dispara automaticamente no Wi-Fi ao abrir o app ou finalizar um treino.",
+                            text = "Inclui treinos, fichas, medidas, fotos de progresso, mídias e fotos de check-in. Dispara automaticamente no Wi-Fi ao abrir o app ou finalizar um treino.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -330,21 +427,31 @@ fun PerfilScreen(
                         val lastBytes = state.cloudBackup.lastRemoteTotalBytes.takeIf { it > 0L } ?: state.preferences.lastBackedUpTotalBytes
                         if (lastAt != null) {
                             val mb = String.format(Locale.forLanguageTag("pt-BR"), "%.2f MB", lastBytes / (1024.0 * 1024.0))
-                            Text("Último envio: ${lastAt.take(10)} • $mb", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                            FitPillBadge(text = "Último envio: ${lastAt.take(10)} • $mb")
                         }
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                            Text("Incluir vídeos anexados no backup na nuvem (≤ 25 MB)", modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "Incluir vídeos anexados no backup na nuvem (≤ 25 MB)",
+                                modifier = Modifier.weight(1f),
+                                style = MaterialTheme.typography.bodySmall,
+                            )
                             Switch(checked = state.preferences.includeVideosInCloudBackup, onCheckedChange = viewModel::setIncludeVideosBackup)
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Button(
                                 onClick = viewModel::runManualCloudBackup,
                                 enabled = state.authSession != null && !state.cloudBackup.isRunning,
+                                shape = RoundedCornerShape(12.dp),
                                 modifier = Modifier.weight(1f),
                             ) { Text("Fazer backup agora") }
                             OutlinedButton(
                                 onClick = { confirmCloudRestore = true },
                                 enabled = state.authSession != null && !state.cloudBackup.isRunning,
+                                shape = RoundedCornerShape(12.dp),
                                 modifier = Modifier.weight(1f),
                             ) { Text("Restaurar nuvem") }
                         }
@@ -355,10 +462,16 @@ fun PerfilScreen(
             // Backup completo local (.zip)
             item {
                 FitCard {
-                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Backup completo local (.zip)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        FitSectionHeader(
+                            icon = Icons.Outlined.FolderZip,
+                            title = "Backup local (.zip)",
+                        )
                         Text(
-                            "Exporta ou restaura treinos, fichas, medidas, fotos de progresso, mídias e fotos de check-in em um arquivo único.",
+                            text = "Exporta ou restaura treinos, fichas, medidas, fotos de progresso, mídias e fotos de check-in em um arquivo único.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -366,11 +479,13 @@ fun PerfilScreen(
                             Button(
                                 onClick = { exportZipLauncher.launch("abacatudo-fit-backup-${LocalDate.now()}.zip") },
                                 enabled = !state.isBusy,
+                                shape = RoundedCornerShape(12.dp),
                                 modifier = Modifier.weight(1f),
                             ) { Text("Exportar .zip") }
                             OutlinedButton(
                                 onClick = { importZipLauncher.launch(arrayOf("application/zip", "application/octet-stream", "*/*")) },
                                 enabled = !state.isBusy,
+                                shape = RoundedCornerShape(12.dp),
                                 modifier = Modifier.weight(1f),
                             ) { Text("Restaurar .zip") }
                         }
@@ -381,33 +496,42 @@ fun PerfilScreen(
             // Preferências de treino e tema
             item {
                 FitCard {
-                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Preferências de treino e aparência", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            ThemeMode.entries.forEach { mode ->
-                                FilterChip(
-                                    selected = state.preferences.themeMode == mode,
-                                    onClick = { viewModel.setThemeMode(mode) },
-                                    label = { Text("Tema: ${mode.labelPtBr}") },
-                                )
-                            }
-                        }
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        FitSectionHeader(
+                            icon = Icons.Outlined.Tune,
+                            title = "Preferências e aparência",
+                        )
+                        FitSegmentedTabs(
+                            options = ThemeMode.entries.map { it.labelPtBr },
+                            selectedIndex = ThemeMode.entries.indexOf(state.preferences.themeMode).coerceAtLeast(0),
+                            onSelect = { idx -> viewModel.setThemeMode(ThemeMode.entries[idx]) },
+                        )
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             OutlinedTextField(
                                 value = restSecInput,
                                 onValueChange = { restSecInput = it },
                                 label = { Text("Descanso padrão (s)") },
+                                shape = RoundedCornerShape(14.dp),
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                 singleLine = true,
                                 modifier = Modifier.weight(1f),
                             )
-                            OutlinedButton(onClick = {
-                                restSecInput.toIntOrNull()?.let { viewModel.setDefaultRestSec(it) }
-                            }) { Text("Aplicar") }
+                            FilledTonalButton(
+                                onClick = {
+                                    restSecInput.toIntOrNull()?.let { viewModel.setDefaultRestSec(it) }
+                                },
+                                shape = RoundedCornerShape(12.dp),
+                            ) { Text("Aplicar") }
                         }
                         ToggleRow("Iniciar timer ao marcar série", state.preferences.autoStartRestTimer, viewModel::setAutoStartRest)
+                        HorizontalDivider(color = extras.cardBorderColor)
                         ToggleRow("Som ao finalizar descanso", state.preferences.restSoundEnabled, viewModel::setRestSound)
+                        HorizontalDivider(color = extras.cardBorderColor)
                         ToggleRow("Vibração ao finalizar descanso", state.preferences.restVibrationEnabled, viewModel::setRestVibration)
+                        HorizontalDivider(color = extras.cardBorderColor)
                         ToggleRow("Exibir coluna RPE/RIR por padrão", state.preferences.showRpeColumnDefault, viewModel::setShowRpeDefault)
                     }
                 }
@@ -416,26 +540,42 @@ fun PerfilScreen(
             // Atualizações do app
             item {
                 FitCard {
-                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Atualizações do app", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                        Text(
-                            "Versão instalada: v${updateState.currentVersionName} (build ${updateState.currentVersionCode})",
-                            style = MaterialTheme.typography.bodySmall,
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        FitSectionHeader(
+                            icon = Icons.Outlined.SystemUpdate,
+                            title = "Atualizações do app",
+                            subtitle = "Versão v${updateState.currentVersionName} (build ${updateState.currentVersionCode})",
                         )
                         val st = updateState.status
                         if (st is AppUpdateStatus.UpToDate && st.showFeedback) {
-                            Text("Você já está na versão mais recente (v${st.latestVersionName}).", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall)
+                            Text(
+                                text = "Você já está na versão mais recente (v${st.latestVersionName}).",
+                                color = MaterialTheme.colorScheme.primary,
+                                style = MaterialTheme.typography.bodySmall,
+                            )
                         } else if (st is AppUpdateStatus.Error && !st.showDialog) {
-                            Text(st.messagePtBr, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                            Text(
+                                text = st.messagePtBr,
+                                color = MaterialTheme.colorScheme.error,
+                                style = MaterialTheme.typography.bodySmall,
+                            )
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             OutlinedButton(
                                 onClick = viewModel::checkUpdates,
                                 enabled = st !is AppUpdateStatus.Checking && st !is AppUpdateStatus.Downloading,
+                                shape = RoundedCornerShape(12.dp),
                                 modifier = Modifier.weight(1f),
                             ) { Text(if (st is AppUpdateStatus.Checking) "Verificando..." else "Verificar atualizações") }
                             if (updateState.lastAvailableManifest != null) {
-                                Button(onClick = viewModel::openUpdateDialog, modifier = Modifier.weight(1f)) {
+                                Button(
+                                    onClick = viewModel::openUpdateDialog,
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier.weight(1f),
+                                ) {
                                     Text("Atualizar agora")
                                 }
                             }
@@ -443,20 +583,26 @@ fun PerfilScreen(
                     }
                 }
             }
+
+            item { Spacer(Modifier.height(12.dp)) }
         }
     }
 
     pendingRestoreZipUri?.let { uri ->
         AlertDialog(
             onDismissRequest = { pendingRestoreZipUri = null },
+            shape = RoundedCornerShape(24.dp),
             title = { Text("Restaurar backup .zip?") },
             text = { Text("Os dados e fotos locais atuais serão substituídos pelo conteúdo deste backup.") },
             confirmButton = {
-                Button(onClick = {
-                    val target = uri
-                    pendingRestoreZipUri = null
-                    viewModel.restoreZip { context.contentResolver.openInputStream(target) }
-                }) { Text("Restaurar") }
+                Button(
+                    onClick = {
+                        val target = uri
+                        pendingRestoreZipUri = null
+                        viewModel.restoreZip { context.contentResolver.openInputStream(target) }
+                    },
+                    shape = RoundedCornerShape(12.dp),
+                ) { Text("Restaurar") }
             },
             dismissButton = { TextButton(onClick = { pendingRestoreZipUri = null }) { Text("Cancelar") } },
         )
@@ -465,13 +611,17 @@ fun PerfilScreen(
     if (confirmCloudRestore) {
         AlertDialog(
             onDismissRequest = { confirmCloudRestore = false },
+            shape = RoundedCornerShape(24.dp),
             title = { Text("Restaurar backup da nuvem?") },
             text = { Text("Seus treinos, fichas e fotos locais atuais serão substituídos pela versão salva na sua conta Supabase.") },
             confirmButton = {
-                Button(onClick = {
-                    confirmCloudRestore = false
-                    viewModel.restoreFromCloud()
-                }) { Text("Restaurar da nuvem") }
+                Button(
+                    onClick = {
+                        confirmCloudRestore = false
+                        viewModel.restoreFromCloud()
+                    },
+                    shape = RoundedCornerShape(12.dp),
+                ) { Text("Restaurar da nuvem") }
             },
             dismissButton = { TextButton(onClick = { confirmCloudRestore = false }) { Text("Cancelar") } },
         )

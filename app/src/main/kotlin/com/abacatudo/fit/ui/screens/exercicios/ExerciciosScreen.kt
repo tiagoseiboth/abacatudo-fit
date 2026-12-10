@@ -1,28 +1,35 @@
 package com.abacatudo.fit.ui.screens.exercicios
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -31,8 +38,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -48,6 +60,10 @@ import com.abacatudo.fit.domain.model.TrackingType
 import com.abacatudo.fit.domain.model.ViewPairType
 import com.abacatudo.fit.domain.model.WorkoutSession
 import com.abacatudo.fit.ui.components.FitCard
+import com.abacatudo.fit.ui.components.FitEmptyStateCard
+import com.abacatudo.fit.ui.components.FitPillBadge
+import com.abacatudo.fit.ui.components.muscleGroupIcon
+import com.abacatudo.fit.ui.theme.LocalAbacatudoFitColors
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -145,12 +161,20 @@ fun ExerciciosScreen(
     modifier: Modifier = Modifier,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val extras = LocalAbacatudoFitColors.current
     var showCreateDialog by remember { mutableStateOf(false) }
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
+        containerColor = Color.Transparent,
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         floatingActionButton = {
-            FloatingActionButton(onClick = { showCreateDialog = true }) {
+            FloatingActionButton(
+                onClick = { showCreateDialog = true },
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
+                shape = RoundedCornerShape(16.dp),
+            ) {
                 Icon(Icons.Outlined.Add, contentDescription = "Criar exercício")
             }
         },
@@ -162,18 +186,39 @@ fun ExerciciosScreen(
                 .padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Text(
-                text = "Catálogo de Exercícios (${state.exercises.size})",
-                style = MaterialTheme.typography.headlineSmall,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.padding(top = 14.dp),
-            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    text = "Exercícios",
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                FitPillBadge(text = state.exercises.size.toString())
+            }
 
             OutlinedTextField(
                 value = state.query,
                 onValueChange = viewModel::setQuery,
+                placeholder = { Text("Buscar exercício ou equipamento") },
                 leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
-                label = { Text("Buscar exercício ou equipamento") },
+                trailingIcon = {
+                    if (state.query.isNotBlank()) {
+                        IconButton(onClick = { viewModel.setQuery("") }) {
+                            Icon(Icons.Outlined.Close, contentDescription = "Limpar busca")
+                        }
+                    }
+                },
+                shape = RoundedCornerShape(16.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedContainerColor = MaterialTheme.colorScheme.surface,
+                    unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+                    unfocusedBorderColor = extras.cardBorderColor,
+                ),
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -183,6 +228,7 @@ fun ExerciciosScreen(
                     FilterChip(
                         selected = state.selectedMuscle == null,
                         onClick = { viewModel.selectMuscle(null) },
+                        shape = RoundedCornerShape(999.dp),
                         label = { Text("Todos") },
                     )
                 }
@@ -190,6 +236,7 @@ fun ExerciciosScreen(
                     FilterChip(
                         selected = state.selectedMuscle == mg,
                         onClick = { viewModel.selectMuscle(mg) },
+                        shape = RoundedCornerShape(999.dp),
                         label = { Text(mg.labelPtBr) },
                     )
                 }
@@ -200,30 +247,91 @@ fun ExerciciosScreen(
                 contentPadding = PaddingValues(bottom = 84.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                items(state.exercises, key = { it.id }) { ex ->
-                    val pr = state.prsByExercise[ex.id]
-                    FitCard(onClick = { onOpenExercise(ex.id) }) {
-                        Row(
-                            modifier = Modifier.padding(14.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text(ex.name, style = MaterialTheme.typography.titleSmall)
-                                Text(
-                                    text = "${ex.primaryMuscle.labelPtBr} • ${ex.equipment}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                                pr?.maxWeightKg?.let { maxW ->
-                                    Text(
-                                        text = "PR: ${WorkoutCalculators.formatWeightKg(maxW)}",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.primary,
+                if (state.exercises.isEmpty()) {
+                    item {
+                        val hasFilter = state.query.isNotBlank() || state.selectedMuscle != null
+                        FitEmptyStateCard(
+                            icon = Icons.Outlined.Search,
+                            title = "Nenhum exercício encontrado",
+                            description = if (hasFilter) {
+                                "Nenhum exercício corresponde aos filtros atuais."
+                            } else {
+                                "Toque no botão + para adicionar um exercício personalizado."
+                            },
+                            actionLabel = if (hasFilter) "Limpar filtros" else null,
+                            onAction = if (hasFilter) {
+                                {
+                                    viewModel.setQuery("")
+                                    if (state.selectedMuscle != null) viewModel.selectMuscle(null)
+                                }
+                            } else {
+                                null
+                            },
+                        )
+                    }
+                } else {
+                    items(state.exercises, key = { it.id }) { ex ->
+                        val pr = state.prsByExercise[ex.id]
+                        FitCard(onClick = { onOpenExercise(ex.id) }) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(42.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        imageVector = muscleGroupIcon(ex.primaryMuscle),
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        modifier = Modifier.size(20.dp),
                                     )
                                 }
-                            }
-                            if (ex.isCustom) {
-                                Text("Personalizado", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.tertiary)
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                                ) {
+                                    Text(
+                                        text = ex.name,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = "${ex.primaryMuscle.labelPtBr} • ${ex.equipment}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    pr?.maxWeightKg?.let { maxW ->
+                                        FitPillBadge(text = "PR ${WorkoutCalculators.formatWeightKg(maxW)}")
+                                    }
+                                    if (ex.isCustom) {
+                                        FitPillBadge(
+                                            text = "Custom",
+                                            containerColor = extras.pitAccentColor.copy(alpha = 0.16f),
+                                            contentColor = extras.pitAccentColor,
+                                        )
+                                    }
+                                    Icon(
+                                        imageVector = Icons.Rounded.ChevronRight,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
                             }
                         }
                     }
@@ -257,25 +365,51 @@ private fun CreateCustomExerciseDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        shape = RoundedCornerShape(24.dp),
         title = { Text("Novo exercício") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Nome") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text("Nome") },
+                    shape = RoundedCornerShape(12.dp),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     items(MuscleGroup.entries) { mg ->
-                        FilterChip(selected = muscle == mg, onClick = { muscle = mg }, label = { Text(mg.labelPtBr) })
+                        FilterChip(
+                            selected = muscle == mg,
+                            onClick = { muscle = mg },
+                            shape = RoundedCornerShape(999.dp),
+                            label = { Text(mg.labelPtBr) },
+                        )
                     }
                 }
-                OutlinedTextField(value = equipment, onValueChange = { equipment = it }, label = { Text("Equipamento") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(
+                    value = equipment,
+                    onValueChange = { equipment = it },
+                    label = { Text("Equipamento") },
+                    shape = RoundedCornerShape(12.dp),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     items(TrackingType.entries) { tt ->
-                        FilterChip(selected = trackingType == tt, onClick = { trackingType = tt }, label = { Text(tt.labelPtBr) })
+                        FilterChip(
+                            selected = trackingType == tt,
+                            onClick = { trackingType = tt },
+                            shape = RoundedCornerShape(999.dp),
+                            label = { Text(tt.labelPtBr) },
+                        )
                     }
                 }
                 OutlinedTextField(
                     value = restStr,
                     onValueChange = { restStr = it },
                     label = { Text("Descanso padrão (s)") },
+                    shape = RoundedCornerShape(12.dp),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
@@ -284,6 +418,7 @@ private fun CreateCustomExerciseDialog(
                     value = instructions,
                     onValueChange = { instructions = it },
                     label = { Text("Como executar (opcional)") },
+                    shape = RoundedCornerShape(12.dp),
                     maxLines = 3,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -293,6 +428,7 @@ private fun CreateCustomExerciseDialog(
             Button(
                 onClick = { onSave(name, muscle, equipment, trackingType, instructions, restStr.toIntOrNull() ?: 90) },
                 enabled = name.isNotBlank(),
+                shape = RoundedCornerShape(12.dp),
             ) { Text("Criar") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } },
