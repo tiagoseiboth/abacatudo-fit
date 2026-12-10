@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <cache-path name="camera_temp" path="camera_temp/" />
+    <cache-path name="apk_updates" path="apk_updates/" />
+    <cache-path name="shared_templates" path="shared_templates/" />
+    <files-path name="exercise_media" path="exercise_media/" />
+</paths>

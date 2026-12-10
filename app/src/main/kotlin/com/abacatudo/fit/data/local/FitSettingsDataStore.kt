@@ -1,0 +1,301 @@
+package com.abacatudo.fit.data.local
+
+import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import com.abacatudo.fit.BuildConfig
+import com.abacatudo.fit.domain.model.ThemeMode
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+
+private val Context.fitDataStore: DataStore<Preferences> by preferencesDataStore(name = "abacatudo_fit_settings")
+
+data class StoredSupabaseSession(
+    val accessToken: String,
+    val refreshToken: String,
+    val expiresAtEpochSec: Long,
+    val userId: String,
+    val email: String,
+)
+
+data class SupabaseRuntimeConfig(
+    val url: String,
+    val anonKey: String,
+)
+
+data class FitPreferences(
+    val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    val defaultRestSec: Int = 90,
+    val autoStartRestTimer: Boolean = true,
+    val restSoundEnabled: Boolean = true,
+    val restVibrationEnabled: Boolean = true,
+    val showRpeColumnDefault: Boolean = false,
+    val includeVideosInCloudBackup: Boolean = true,
+    val localDataRevision: Long = 0L,
+    val lastBackedUpRevision: Long = -1L,
+    val lastBackedUpManifestSha256: String? = null,
+    val lastBackedUpAtIso: String? = null,
+    val lastBackedUpTotalBytes: Long = 0L,
+    val lastBackedUpUserId: String? = null,
+)
+
+data class PersistedRestTimerState(
+    val endEpochMs: Long = 0L,
+    val totalSec: Int = 0,
+    val exerciseName: String = "",
+)
+
+interface FitPreferencesStore {
+    val preferencesFlow: Flow<FitPreferences>
+    val sessionFlow: Flow<StoredSupabaseSession?>
+    val timerFlow: Flow<PersistedRestTimerState>
+
+    suspend fun getPreferences(): FitPreferences
+    suspend fun getSession(): StoredSupabaseSession?
+    suspend fun getRuntimeConfig(): SupabaseRuntimeConfig
+
+    suspend fun setThemeMode(mode: ThemeMode)
+    suspend fun setDefaultRestSec(seconds: Int)
+    suspend fun setAutoStartRestTimer(enabled: Boolean)
+    suspend fun setRestSoundEnabled(enabled: Boolean)
+    suspend fun setRestVibrationEnabled(enabled: Boolean)
+    suspend fun setShowRpeColumnDefault(show: Boolean)
+    suspend fun setIncludeVideosInCloudBackup(include: Boolean)
+    suspend fun bumpLocalDataRevision(): Long
+    suspend fun markCloudBackupCompleted(
+        revision: Long,
+        manifestSha256: String,
+        updatedAtIso: String,
+        totalBytes: Long,
+        userId: String,
+    )
+    suspend fun restoreBackupPreferences(
+        defaultRestSec: Int,
+        autoStartRestTimer: Boolean,
+        restSoundEnabled: Boolean,
+        restVibrationEnabled: Boolean,
+        showRpeColumnDefault: Boolean,
+        includeVideosInCloudBackup: Boolean,
+        themeMode: ThemeMode,
+    )
+    suspend fun saveSession(session: StoredSupabaseSession)
+    suspend fun clearSession()
+    suspend fun saveTimerState(endEpochMs: Long, totalSec: Int, exerciseName: String)
+    suspend fun clearTimerState()
+}
+
+class FitSettingsDataStore(private val context: Context) : FitPreferencesStore {
+
+    private object Keys {
+        val THEME_MODE = stringPreferencesKey("theme_mode")
+        val DEFAULT_REST_SEC = intPreferencesKey("default_rest_sec")
+        val AUTO_START_REST = booleanPreferencesKey("auto_start_rest")
+        val REST_SOUND = booleanPreferencesKey("rest_sound")
+        val REST_VIBRATION = booleanPreferencesKey("rest_vibration")
+        val SHOW_RPE_DEFAULT = booleanPreferencesKey("show_rpe_default")
+        val INCLUDE_VIDEOS_BACKUP = booleanPreferencesKey("include_videos_cloud_backup")
+        val LOCAL_DATA_REVISION = longPreferencesKey("local_data_revision")
+        val LAST_BACKED_UP_REVISION = longPreferencesKey("last_backed_up_revision")
+        val LAST_BACKED_UP_SHA = stringPreferencesKey("last_backed_up_sha")
+        val LAST_BACKED_UP_AT = stringPreferencesKey("last_backed_up_at")
+        val LAST_BACKED_UP_BYTES = longPreferencesKey("last_backed_up_bytes")
+        val LAST_BACKED_UP_USER = stringPreferencesKey("last_backed_up_user")
+
+        val TIMER_END_MS = longPreferencesKey("timer_end_epoch_ms")
+        val TIMER_TOTAL_SEC = intPreferencesKey("timer_total_sec")
+        val TIMER_EXERCISE = stringPreferencesKey("timer_exercise_name")
+
+        val SB_ACCESS_TOKEN = stringPreferencesKey("sb_access_token")
+        val SB_REFRESH_TOKEN = stringPreferencesKey("sb_refresh_token")
+        val SB_EXPIRES_AT = longPreferencesKey("sb_expires_at")
+        val SB_USER_ID = stringPreferencesKey("sb_user_id")
+        val SB_EMAIL = stringPreferencesKey("sb_email")
+    }
+
+    override val preferencesFlow: Flow<FitPreferences> = context.fitDataStore.data.map { prefs ->
+        mapPreferences(prefs)
+    }
+
+    override val sessionFlow: Flow<StoredSupabaseSession?> = context.fitDataStore.data.map { prefs ->
+        mapSession(prefs)
+    }
+
+    override val timerFlow: Flow<PersistedRestTimerState> = context.fitDataStore.data.map { prefs ->
+        PersistedRestTimerState(
+            endEpochMs = prefs[Keys.TIMER_END_MS] ?: 0L,
+            totalSec = prefs[Keys.TIMER_TOTAL_SEC] ?: 0,
+            exerciseName = prefs[Keys.TIMER_EXERCISE].orEmpty(),
+        )
+    }
+
+    override suspend fun getPreferences(): FitPreferences =
+        mapPreferences(context.fitDataStore.data.first())
+
+    override suspend fun getSession(): StoredSupabaseSession? =
+        mapSession(context.fitDataStore.data.first())
+
+    override suspend fun getRuntimeConfig(): SupabaseRuntimeConfig =
+        SupabaseRuntimeConfig(
+            url = normalizeSupabaseProjectUrl(BuildConfig.SUPABASE_URL),
+            anonKey = BuildConfig.SUPABASE_ANON_KEY.trim(),
+        )
+
+    override suspend fun setThemeMode(mode: ThemeMode) {
+        context.fitDataStore.edit { it[Keys.THEME_MODE] = mode.rawValue }
+    }
+
+    override suspend fun setDefaultRestSec(seconds: Int) {
+        context.fitDataStore.edit {
+            it[Keys.DEFAULT_REST_SEC] = seconds.coerceIn(10, 600)
+            it[Keys.LOCAL_DATA_REVISION] = (it[Keys.LOCAL_DATA_REVISION] ?: 0L) + 1L
+        }
+    }
+
+    override suspend fun setAutoStartRestTimer(enabled: Boolean) {
+        context.fitDataStore.edit { it[Keys.AUTO_START_REST] = enabled }
+    }
+
+    override suspend fun setRestSoundEnabled(enabled: Boolean) {
+        context.fitDataStore.edit { it[Keys.REST_SOUND] = enabled }
+    }
+
+    override suspend fun setRestVibrationEnabled(enabled: Boolean) {
+        context.fitDataStore.edit { it[Keys.REST_VIBRATION] = enabled }
+    }
+
+    override suspend fun setShowRpeColumnDefault(show: Boolean) {
+        context.fitDataStore.edit { it[Keys.SHOW_RPE_DEFAULT] = show }
+    }
+
+    override suspend fun setIncludeVideosInCloudBackup(include: Boolean) {
+        context.fitDataStore.edit {
+            it[Keys.INCLUDE_VIDEOS_BACKUP] = include
+            it[Keys.LOCAL_DATA_REVISION] = (it[Keys.LOCAL_DATA_REVISION] ?: 0L) + 1L
+        }
+    }
+
+    override suspend fun bumpLocalDataRevision(): Long {
+        var next = 0L
+        context.fitDataStore.edit {
+            next = (it[Keys.LOCAL_DATA_REVISION] ?: 0L) + 1L
+            it[Keys.LOCAL_DATA_REVISION] = next
+        }
+        return next
+    }
+
+    override suspend fun markCloudBackupCompleted(
+        revision: Long,
+        manifestSha256: String,
+        updatedAtIso: String,
+        totalBytes: Long,
+        userId: String,
+    ) {
+        context.fitDataStore.edit {
+            it[Keys.LAST_BACKED_UP_REVISION] = revision
+            it[Keys.LAST_BACKED_UP_SHA] = manifestSha256
+            it[Keys.LAST_BACKED_UP_AT] = updatedAtIso
+            it[Keys.LAST_BACKED_UP_BYTES] = totalBytes
+            it[Keys.LAST_BACKED_UP_USER] = userId
+        }
+    }
+
+    override suspend fun restoreBackupPreferences(
+        defaultRestSec: Int,
+        autoStartRestTimer: Boolean,
+        restSoundEnabled: Boolean,
+        restVibrationEnabled: Boolean,
+        showRpeColumnDefault: Boolean,
+        includeVideosInCloudBackup: Boolean,
+        themeMode: ThemeMode,
+    ) {
+        context.fitDataStore.edit {
+            it[Keys.DEFAULT_REST_SEC] = defaultRestSec.coerceIn(10, 600)
+            it[Keys.AUTO_START_REST] = autoStartRestTimer
+            it[Keys.REST_SOUND] = restSoundEnabled
+            it[Keys.REST_VIBRATION] = restVibrationEnabled
+            it[Keys.SHOW_RPE_DEFAULT] = showRpeColumnDefault
+            it[Keys.INCLUDE_VIDEOS_BACKUP] = includeVideosInCloudBackup
+            it[Keys.THEME_MODE] = themeMode.rawValue
+            it[Keys.LOCAL_DATA_REVISION] = (it[Keys.LOCAL_DATA_REVISION] ?: 0L) + 1L
+        }
+    }
+
+    override suspend fun saveSession(session: StoredSupabaseSession) {
+        context.fitDataStore.edit {
+            it[Keys.SB_ACCESS_TOKEN] = session.accessToken
+            it[Keys.SB_REFRESH_TOKEN] = session.refreshToken
+            it[Keys.SB_EXPIRES_AT] = session.expiresAtEpochSec
+            it[Keys.SB_USER_ID] = session.userId
+            it[Keys.SB_EMAIL] = session.email
+        }
+    }
+
+    override suspend fun clearSession() {
+        context.fitDataStore.edit {
+            it.remove(Keys.SB_ACCESS_TOKEN)
+            it.remove(Keys.SB_REFRESH_TOKEN)
+            it.remove(Keys.SB_EXPIRES_AT)
+            it.remove(Keys.SB_USER_ID)
+            it.remove(Keys.SB_EMAIL)
+        }
+    }
+
+    override suspend fun saveTimerState(endEpochMs: Long, totalSec: Int, exerciseName: String) {
+        context.fitDataStore.edit {
+            it[Keys.TIMER_END_MS] = endEpochMs
+            it[Keys.TIMER_TOTAL_SEC] = totalSec
+            it[Keys.TIMER_EXERCISE] = exerciseName
+        }
+    }
+
+    override suspend fun clearTimerState() {
+        context.fitDataStore.edit {
+            it.remove(Keys.TIMER_END_MS)
+            it.remove(Keys.TIMER_TOTAL_SEC)
+            it.remove(Keys.TIMER_EXERCISE)
+        }
+    }
+
+    private fun mapPreferences(prefs: Preferences) = FitPreferences(
+        themeMode = ThemeMode.fromRaw(prefs[Keys.THEME_MODE]),
+        defaultRestSec = (prefs[Keys.DEFAULT_REST_SEC] ?: 90).coerceIn(10, 600),
+        autoStartRestTimer = prefs[Keys.AUTO_START_REST] ?: true,
+        restSoundEnabled = prefs[Keys.REST_SOUND] ?: true,
+        restVibrationEnabled = prefs[Keys.REST_VIBRATION] ?: true,
+        showRpeColumnDefault = prefs[Keys.SHOW_RPE_DEFAULT] ?: false,
+        includeVideosInCloudBackup = prefs[Keys.INCLUDE_VIDEOS_BACKUP] ?: true,
+        localDataRevision = prefs[Keys.LOCAL_DATA_REVISION] ?: 0L,
+        lastBackedUpRevision = prefs[Keys.LAST_BACKED_UP_REVISION] ?: -1L,
+        lastBackedUpManifestSha256 = prefs[Keys.LAST_BACKED_UP_SHA],
+        lastBackedUpAtIso = prefs[Keys.LAST_BACKED_UP_AT],
+        lastBackedUpTotalBytes = prefs[Keys.LAST_BACKED_UP_BYTES] ?: 0L,
+        lastBackedUpUserId = prefs[Keys.LAST_BACKED_UP_USER],
+    )
+
+    private fun mapSession(prefs: Preferences): StoredSupabaseSession? {
+        val access = prefs[Keys.SB_ACCESS_TOKEN]?.trim().orEmpty()
+        val refresh = prefs[Keys.SB_REFRESH_TOKEN]?.trim().orEmpty()
+        val userId = prefs[Keys.SB_USER_ID]?.trim().orEmpty()
+        if (access.isEmpty() || refresh.isEmpty() || userId.isEmpty()) return null
+        return StoredSupabaseSession(
+            accessToken = access,
+            refreshToken = refresh,
+            expiresAtEpochSec = prefs[Keys.SB_EXPIRES_AT] ?: 0L,
+            userId = userId,
+            email = prefs[Keys.SB_EMAIL].orEmpty(),
+        )
+    }
+}
+
+fun normalizeSupabaseProjectUrl(raw: String): String {
+    return raw.trim()
+        .trimEnd('/')
+        .replace(Regex("(?i)/(rest|auth|storage|realtime|functions)/v1$"), "")
+}

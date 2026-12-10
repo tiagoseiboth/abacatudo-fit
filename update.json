@@ -1,0 +1,17 @@
+{
+  "versionCode": 1,
+  "versionName": "1.0.0",
+  "tag": "v1.0.0",
+  "publishedAt": "2026-12-10T04:29:21Z",
+  "apkUrl": "https://github.com/tiagoseiboth/abacatudo-fit/releases/download/v1.0.0/abacatudo-fit-v1.0.0.apk",
+  "apkSizeBytes": 14612690,
+  "apkSha256": "4102e92d123e5248ba4caabc9c8737f72330545ed5ea26a4d047279b65280a7e",
+  "releaseUrl": "https://github.com/tiagoseiboth/abacatudo-fit/releases/tag/v1.0.0",
+  "changelog": [
+    "Lançamento inicial do Abacatudo Fit v1.0.0",
+    "Treinos offline-first com registro de séries, carga, RPE/RIR, superséries e timer em segundo plano",
+    "Catálogo em pt-BR com ilustrações vetoriais em dois ângulos, mapa muscular, alongamento e mobilidade",
+    "Evolução com fotos de progresso, mídias locais, backup .zip e nuvem Supabase (incluindo fotos de check-in)",
+    "Autoatualização assinada via GitHub Releases"
+  ]
+}
