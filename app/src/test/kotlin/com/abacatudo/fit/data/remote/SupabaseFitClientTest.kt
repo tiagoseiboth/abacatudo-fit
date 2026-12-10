@@ -122,4 +122,95 @@ class SupabaseFitClientTest {
         assertEquals("/storage/v1/object/fit-user-backups/u-1/manifest.json", req2.path)
         assertEquals("true", req2.getHeader("x-upsert"))
     }
+
+    @Test
+    fun `signUp stores session and displayName on immediate signup and invokes ensure_my_profile`() = runTest {
+        var saved: StoredSupabaseSession? = null
+        val client = SupabaseFitClient(
+            configProvider = { SupabaseRuntimeConfig(server.url("/").toString().trimEnd('/'), "sb_pub_test") },
+            sessionProvider = { saved },
+            onSessionUpdated = { saved = it },
+            okHttpClient = OkHttpClient.Builder().build(),
+            requireHttps = false,
+            nowEpochSecProvider = { 1000L },
+        )
+
+        server.enqueue(
+            MockResponse().setResponseCode(200).setBody(
+                """{"access_token":"jwt-new","refresh_token":"ref-new","expires_in":3600,"user":{"id":"u-99","email":"novo@abacatudo.com","user_metadata":{"display_name":"Tiago"}}}""",
+            ),
+        )
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"id":"u-99"}"""))
+
+        val res = client.signUp("novo@abacatudo.com", "123456", "Tiago")
+        assertTrue(res is RemoteResult.Success)
+        val outcome = (res as RemoteResult.Success).data
+        assertFalse(outcome.requiresEmailConfirmation)
+        assertEquals("Tiago", outcome.session.displayName)
+        assertEquals("jwt-new", saved?.accessToken)
+
+        val signupReq = server.takeRequest()
+        assertEquals("/auth/v1/signup", signupReq.path)
+        assertTrue(signupReq.body.readUtf8().contains("display_name"))
+
+        val profileReq = server.takeRequest()
+        assertEquals("/rest/v1/rpc/ensure_my_profile", profileReq.path)
+    }
+
+    @Test
+    fun `signUp handles email confirmation mode when access_token is absent`() = runTest {
+        var saved: StoredSupabaseSession? = null
+        val client = SupabaseFitClient(
+            configProvider = { SupabaseRuntimeConfig(server.url("/").toString().trimEnd('/'), "sb_pub_test") },
+            sessionProvider = { saved },
+            onSessionUpdated = { saved = it },
+            okHttpClient = OkHttpClient.Builder().build(),
+            requireHttps = false,
+        )
+
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"id":"u-confirm","email":"conf@abacatudo.com"}"""))
+        val res = client.signUp("conf@abacatudo.com", "123456", "Maria")
+        assertTrue(res is RemoteResult.Success)
+        val outcome = (res as RemoteResult.Success).data
+        assertTrue(outcome.requiresEmailConfirmation)
+        assertEquals("u-confirm", outcome.session.userId)
+        assertEquals(null, saved)
+    }
+
+    @Test
+    fun `refreshSessionIfNeeded rotates expiring token and ignores 500 while signaling 400 expiry`() = runTest {
+        var current = StoredSupabaseSession("expiring-jwt", "ref-1", 1200L, "u-1", "a@b.com", "Tiago")
+        var expiredCalled = 0
+        val client = SupabaseFitClient(
+            configProvider = { SupabaseRuntimeConfig(server.url("/").toString().trimEnd('/'), "sb_pub_test") },
+            sessionProvider = { current },
+            onSessionUpdated = { current = it },
+            onSessionExpired = { expiredCalled += 1 },
+            okHttpClient = OkHttpClient.Builder().build(),
+            requireHttps = false,
+            nowEpochSecProvider = { 1000L },
+        )
+
+        // 1) 500 transiente não dispara expiração
+        server.enqueue(MockResponse().setResponseCode(500).setBody("""{"error":"temp"}"""))
+        assertFalse(client.refreshSessionIfNeeded(minRemainingSec = 600L))
+        assertEquals(0, expiredCalled)
+
+        // 2) Refresh OK preserva displayName e atualiza token
+        server.enqueue(
+            MockResponse().setResponseCode(200).setBody(
+                """{"access_token":"rotated-jwt","refresh_token":"ref-2","expires_in":3600,"user":{"id":"u-1","email":"a@b.com"}}""",
+            ),
+        )
+        assertTrue(client.refreshSessionIfNeeded(minRemainingSec = 600L))
+        assertEquals("rotated-jwt", current.accessToken)
+        assertEquals("Tiago", current.displayName)
+        assertEquals(0, expiredCalled)
+
+        // 3) 400 sinaliza expiração para flag de reautenticação sem desconectar automaticamente
+        current = current.copy(expiresAtEpochSec = 1100L)
+        server.enqueue(MockResponse().setResponseCode(400).setBody("""{"error":"invalid_grant"}"""))
+        assertFalse(client.refreshSessionIfNeeded(minRemainingSec = 600L))
+        assertEquals(1, expiredCalled)
+    }
 }

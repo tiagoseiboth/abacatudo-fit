@@ -27,6 +27,7 @@ data class CloudBackupUiState(
     val lastRemoteSessionsCount: Int = 0,
     val lastRemoteMediaCount: Int = 0,
     val skippedLargeOrVideoCount: Int = 0,
+    val remoteBackupAvailableToRestore: Boolean = false,
 )
 
 class CloudBackupCoordinator(
@@ -54,6 +55,46 @@ class CloudBackupCoordinator(
         runAutomaticIfEligible(reasonLabel = "automático pós-treino (Wi-Fi)")
     }
 
+    suspend fun triggerAutoBackupOnBodyUpdate() {
+        runAutomaticIfEligible(reasonLabel = "automático evolução corporal (Wi-Fi)")
+    }
+
+    suspend fun onAccountAuthenticated(userId: String) {
+        val session = preferencesStore.getSession() ?: return
+        if (session.userId != userId) return
+        val prefs = preferencesStore.getPreferences()
+        if (networkStatus.isOnline()) {
+            when (val res = backendClient.fetchBackupMetadata()) {
+                is RemoteResult.Success -> {
+                    val meta = res.data
+                    if (meta != null) {
+                        val isNewDeviceOrAccount = prefs.lastBackedUpUserId != userId
+                        _uiState.update {
+                            it.copy(
+                                lastRemoteUpdatedAtIso = meta.updatedAtIso,
+                                lastRemoteTotalBytes = meta.totalBytes,
+                                lastRemoteSessionsCount = meta.sessionsCount,
+                                lastRemoteMediaCount = meta.mediaCount,
+                                remoteBackupAvailableToRestore = isNewDeviceOrAccount,
+                            )
+                        }
+                        if (isNewDeviceOrAccount) return
+                    }
+                }
+                is RemoteResult.Error -> return
+            }
+        }
+        triggerAutoBackupOnAppOpen()
+    }
+
+    fun dismissRemoteRestorePrompt() {
+        _uiState.update { it.copy(remoteBackupAvailableToRestore = false) }
+    }
+
+    fun resetUiState() {
+        _uiState.value = CloudBackupUiState()
+    }
+
     suspend fun refreshRemoteSummary() {
         if (preferencesStore.getSession() == null || !networkStatus.isOnline()) return
         when (val res = backendClient.fetchBackupMetadata()) {
@@ -78,6 +119,35 @@ class CloudBackupCoordinator(
         val session = preferencesStore.getSession() ?: return
         if (!networkStatus.isOnValidatedWifi()) return
         val prefs = preferencesStore.getPreferences()
+        if (!prefs.autoBackupWifiEnabled) return
+        val anyCategoryEnabled = prefs.backupWorkoutsEnabled ||
+            prefs.backupCheckinsEnabled ||
+            prefs.backupBodyEvolutionEnabled
+        if (!anyCategoryEnabled) return
+
+        // Proteção contra sobrescrita ao entrar em um aparelho novo ou trocar de conta
+        if (prefs.lastBackedUpUserId != session.userId) {
+            when (val remoteMetaRes = backendClient.fetchBackupMetadata()) {
+                is RemoteResult.Error -> return
+                is RemoteResult.Success -> {
+                    val meta = remoteMetaRes.data
+                    if (meta != null) {
+                        _uiState.update {
+                            it.copy(
+                                lastRemoteUpdatedAtIso = meta.updatedAtIso,
+                                lastRemoteTotalBytes = meta.totalBytes,
+                                lastRemoteSessionsCount = meta.sessionsCount,
+                                lastRemoteMediaCount = meta.mediaCount,
+                                remoteBackupAvailableToRestore = true,
+                            )
+                        }
+                        return
+                    }
+                    if (prefs.localDataRevision == 0L) return
+                }
+            }
+        }
+
         val hasPendingChanges = prefs.localDataRevision != prefs.lastBackedUpRevision ||
             prefs.lastBackedUpUserId != session.userId
         if (!hasPendingChanges) return
@@ -104,13 +174,25 @@ class CloudBackupCoordinator(
             return Result.failure(IllegalStateException("Wi-Fi não disponível para backup automático."))
         }
 
+        val prefsBefore = preferencesStore.getPreferences()
+        if (!prefsBefore.backupWorkoutsEnabled &&
+            !prefsBefore.backupCheckinsEnabled &&
+            !prefsBefore.backupBodyEvolutionEnabled
+        ) {
+            val msg = "Ative ao menos uma categoria de backup antes de enviar."
+            if (!requireWifiOnly) _uiState.update { it.copy(errorMessage = msg) }
+            return Result.failure(IllegalStateException(msg))
+        }
+
         _uiState.update { it.copy(isRunning = true, errorMessage = null, statusMessage = "Preparando backup ($triggerLabel)...") }
 
         return try {
-            val prefsBefore = preferencesStore.getPreferences()
             val snapshot = zipBackupManager.buildBackupSnapshot(
                 includeVideos = prefsBefore.includeVideosInCloudBackup,
                 maxCloudObjectBytes = LocalMediaStore.MAX_CLOUD_MEDIA_BYTES,
+                includeWorkouts = prefsBefore.backupWorkoutsEnabled,
+                includeCheckins = prefsBefore.backupCheckinsEnabled,
+                includeBodyEvolution = prefsBefore.backupBodyEvolutionEnabled,
             )
 
             // Se não trocou de usuário e o hash completo do manifesto é idêntico ao último enviado, evita reupload
@@ -129,6 +211,7 @@ class CloudBackupCoordinator(
                         isRunning = false,
                         statusMessage = "Backup na nuvem já está atualizado.",
                         skippedLargeOrVideoCount = snapshot.skippedMediaCount,
+                        remoteBackupAvailableToRestore = false,
                     )
                 }
                 return Result.success(
@@ -207,6 +290,7 @@ class CloudBackupCoordinator(
                     lastRemoteSessionsCount = snapshot.manifest.sessionsCount,
                     lastRemoteMediaCount = snapshot.mediaFiles.size,
                     skippedLargeOrVideoCount = snapshot.skippedMediaCount,
+                    remoteBackupAvailableToRestore = false,
                 )
             }
 
@@ -301,13 +385,34 @@ class CloudBackupCoordinator(
             }
 
             val payload = json.decodeFromString(BackupDataPayloadDto.serializer(), dataBytes.toString(Charsets.UTF_8))
-            zipBackupManager.applyValidatedRestore(payload, stagingCanonical)
+            zipBackupManager.applyValidatedRestore(
+                payload = payload,
+                stagingMediaRoot = stagingCanonical,
+                restoreWorkouts = manifest.includesWorkouts,
+                restoreCheckins = manifest.includesCheckins,
+                restoreBodyEvolution = manifest.includesBodyEvolution,
+            )
+
+            val latestPrefs = preferencesStore.getPreferences()
+            val restoredTotalBytes = manifest.totalMediaBytes + dataBytes.size + manifestBytes.size
+            preferencesStore.markCloudBackupCompleted(
+                revision = latestPrefs.localDataRevision,
+                manifestSha256 = LocalMediaStore.sha256HexBytes(manifestBytes),
+                updatedAtIso = manifest.exportedAtIso,
+                totalBytes = restoredTotalBytes,
+                userId = uid,
+            )
 
             _uiState.update {
                 it.copy(
                     isRunning = false,
                     statusMessage = "Backup restaurado da nuvem com sucesso!",
                     errorMessage = null,
+                    lastRemoteUpdatedAtIso = manifest.exportedAtIso,
+                    lastRemoteTotalBytes = restoredTotalBytes,
+                    lastRemoteSessionsCount = manifest.sessionsCount,
+                    lastRemoteMediaCount = manifest.mediaFiles.size,
+                    remoteBackupAvailableToRestore = false,
                 )
             }
             Result.success(

@@ -40,7 +40,7 @@ class AbacatudoFitAppContainer(context: Context) {
         configProvider = settingsDataStore::getRuntimeConfig,
         sessionProvider = settingsDataStore::getSession,
         onSessionUpdated = settingsDataStore::saveSession,
-        onSessionExpired = settingsDataStore::clearSession,
+        onSessionExpired = { settingsDataStore.setSessionNeedsReauth(true) },
         isOnline = connectivityObserver::isOnline,
     )
 

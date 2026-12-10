@@ -23,6 +23,7 @@ data class StoredSupabaseSession(
     val expiresAtEpochSec: Long,
     val userId: String,
     val email: String,
+    val displayName: String = "",
 )
 
 data class SupabaseRuntimeConfig(
@@ -38,6 +39,11 @@ data class FitPreferences(
     val restVibrationEnabled: Boolean = true,
     val showRpeColumnDefault: Boolean = false,
     val includeVideosInCloudBackup: Boolean = true,
+    val autoBackupWifiEnabled: Boolean = true,
+    val backupWorkoutsEnabled: Boolean = true,
+    val backupCheckinsEnabled: Boolean = true,
+    val backupBodyEvolutionEnabled: Boolean = true,
+    val sessionNeedsReauth: Boolean = false,
     val localDataRevision: Long = 0L,
     val lastBackedUpRevision: Long = -1L,
     val lastBackedUpManifestSha256: String? = null,
@@ -68,6 +74,12 @@ interface FitPreferencesStore {
     suspend fun setRestVibrationEnabled(enabled: Boolean)
     suspend fun setShowRpeColumnDefault(show: Boolean)
     suspend fun setIncludeVideosInCloudBackup(include: Boolean)
+    suspend fun setAutoBackupWifiEnabled(enabled: Boolean)
+    suspend fun setBackupWorkoutsEnabled(enabled: Boolean)
+    suspend fun setBackupCheckinsEnabled(enabled: Boolean)
+    suspend fun setBackupBodyEvolutionEnabled(enabled: Boolean)
+    suspend fun setSessionNeedsReauth(needsReauth: Boolean)
+    suspend fun resetCloudBackupTracking(resetRevision: Boolean = false)
     suspend fun bumpLocalDataRevision(): Long
     suspend fun markCloudBackupCompleted(
         revision: Long,
@@ -84,6 +96,10 @@ interface FitPreferencesStore {
         showRpeColumnDefault: Boolean,
         includeVideosInCloudBackup: Boolean,
         themeMode: ThemeMode,
+        autoBackupWifiEnabled: Boolean = true,
+        backupWorkoutsEnabled: Boolean = true,
+        backupCheckinsEnabled: Boolean = true,
+        backupBodyEvolutionEnabled: Boolean = true,
     )
     suspend fun saveSession(session: StoredSupabaseSession)
     suspend fun clearSession()
@@ -101,6 +117,11 @@ class FitSettingsDataStore(private val context: Context) : FitPreferencesStore {
         val REST_VIBRATION = booleanPreferencesKey("rest_vibration")
         val SHOW_RPE_DEFAULT = booleanPreferencesKey("show_rpe_default")
         val INCLUDE_VIDEOS_BACKUP = booleanPreferencesKey("include_videos_cloud_backup")
+        val AUTO_BACKUP_WIFI = booleanPreferencesKey("auto_backup_wifi")
+        val BACKUP_WORKOUTS = booleanPreferencesKey("backup_workouts")
+        val BACKUP_CHECKINS = booleanPreferencesKey("backup_checkins")
+        val BACKUP_BODY_EVOLUTION = booleanPreferencesKey("backup_body_evolution")
+        val SESSION_NEEDS_REAUTH = booleanPreferencesKey("sb_session_needs_reauth")
         val LOCAL_DATA_REVISION = longPreferencesKey("local_data_revision")
         val LAST_BACKED_UP_REVISION = longPreferencesKey("last_backed_up_revision")
         val LAST_BACKED_UP_SHA = stringPreferencesKey("last_backed_up_sha")
@@ -117,6 +138,7 @@ class FitSettingsDataStore(private val context: Context) : FitPreferencesStore {
         val SB_EXPIRES_AT = longPreferencesKey("sb_expires_at")
         val SB_USER_ID = stringPreferencesKey("sb_user_id")
         val SB_EMAIL = stringPreferencesKey("sb_email")
+        val SB_DISPLAY_NAME = stringPreferencesKey("sb_display_name")
     }
 
     override val preferencesFlow: Flow<FitPreferences> = context.fitDataStore.data.map { prefs ->
@@ -181,6 +203,48 @@ class FitSettingsDataStore(private val context: Context) : FitPreferencesStore {
         }
     }
 
+    override suspend fun setAutoBackupWifiEnabled(enabled: Boolean) {
+        context.fitDataStore.edit { it[Keys.AUTO_BACKUP_WIFI] = enabled }
+    }
+
+    override suspend fun setBackupWorkoutsEnabled(enabled: Boolean) {
+        context.fitDataStore.edit {
+            it[Keys.BACKUP_WORKOUTS] = enabled
+            it[Keys.LOCAL_DATA_REVISION] = (it[Keys.LOCAL_DATA_REVISION] ?: 0L) + 1L
+        }
+    }
+
+    override suspend fun setBackupCheckinsEnabled(enabled: Boolean) {
+        context.fitDataStore.edit {
+            it[Keys.BACKUP_CHECKINS] = enabled
+            it[Keys.LOCAL_DATA_REVISION] = (it[Keys.LOCAL_DATA_REVISION] ?: 0L) + 1L
+        }
+    }
+
+    override suspend fun setBackupBodyEvolutionEnabled(enabled: Boolean) {
+        context.fitDataStore.edit {
+            it[Keys.BACKUP_BODY_EVOLUTION] = enabled
+            it[Keys.LOCAL_DATA_REVISION] = (it[Keys.LOCAL_DATA_REVISION] ?: 0L) + 1L
+        }
+    }
+
+    override suspend fun setSessionNeedsReauth(needsReauth: Boolean) {
+        context.fitDataStore.edit { it[Keys.SESSION_NEEDS_REAUTH] = needsReauth }
+    }
+
+    override suspend fun resetCloudBackupTracking(resetRevision: Boolean) {
+        context.fitDataStore.edit {
+            it.remove(Keys.LAST_BACKED_UP_REVISION)
+            it.remove(Keys.LAST_BACKED_UP_SHA)
+            it.remove(Keys.LAST_BACKED_UP_AT)
+            it.remove(Keys.LAST_BACKED_UP_BYTES)
+            it.remove(Keys.LAST_BACKED_UP_USER)
+            if (resetRevision) {
+                it[Keys.LOCAL_DATA_REVISION] = 0L
+            }
+        }
+    }
+
     override suspend fun bumpLocalDataRevision(): Long {
         var next = 0L
         context.fitDataStore.edit {
@@ -214,6 +278,10 @@ class FitSettingsDataStore(private val context: Context) : FitPreferencesStore {
         showRpeColumnDefault: Boolean,
         includeVideosInCloudBackup: Boolean,
         themeMode: ThemeMode,
+        autoBackupWifiEnabled: Boolean,
+        backupWorkoutsEnabled: Boolean,
+        backupCheckinsEnabled: Boolean,
+        backupBodyEvolutionEnabled: Boolean,
     ) {
         context.fitDataStore.edit {
             it[Keys.DEFAULT_REST_SEC] = defaultRestSec.coerceIn(10, 600)
@@ -223,6 +291,10 @@ class FitSettingsDataStore(private val context: Context) : FitPreferencesStore {
             it[Keys.SHOW_RPE_DEFAULT] = showRpeColumnDefault
             it[Keys.INCLUDE_VIDEOS_BACKUP] = includeVideosInCloudBackup
             it[Keys.THEME_MODE] = themeMode.rawValue
+            it[Keys.AUTO_BACKUP_WIFI] = autoBackupWifiEnabled
+            it[Keys.BACKUP_WORKOUTS] = backupWorkoutsEnabled
+            it[Keys.BACKUP_CHECKINS] = backupCheckinsEnabled
+            it[Keys.BACKUP_BODY_EVOLUTION] = backupBodyEvolutionEnabled
             it[Keys.LOCAL_DATA_REVISION] = (it[Keys.LOCAL_DATA_REVISION] ?: 0L) + 1L
         }
     }
@@ -234,6 +306,8 @@ class FitSettingsDataStore(private val context: Context) : FitPreferencesStore {
             it[Keys.SB_EXPIRES_AT] = session.expiresAtEpochSec
             it[Keys.SB_USER_ID] = session.userId
             it[Keys.SB_EMAIL] = session.email
+            it[Keys.SB_DISPLAY_NAME] = session.displayName.trim()
+            it[Keys.SESSION_NEEDS_REAUTH] = false
         }
     }
 
@@ -244,6 +318,8 @@ class FitSettingsDataStore(private val context: Context) : FitPreferencesStore {
             it.remove(Keys.SB_EXPIRES_AT)
             it.remove(Keys.SB_USER_ID)
             it.remove(Keys.SB_EMAIL)
+            it.remove(Keys.SB_DISPLAY_NAME)
+            it.remove(Keys.SESSION_NEEDS_REAUTH)
         }
     }
 
@@ -271,6 +347,11 @@ class FitSettingsDataStore(private val context: Context) : FitPreferencesStore {
         restVibrationEnabled = prefs[Keys.REST_VIBRATION] ?: true,
         showRpeColumnDefault = prefs[Keys.SHOW_RPE_DEFAULT] ?: false,
         includeVideosInCloudBackup = prefs[Keys.INCLUDE_VIDEOS_BACKUP] ?: true,
+        autoBackupWifiEnabled = prefs[Keys.AUTO_BACKUP_WIFI] ?: true,
+        backupWorkoutsEnabled = prefs[Keys.BACKUP_WORKOUTS] ?: true,
+        backupCheckinsEnabled = prefs[Keys.BACKUP_CHECKINS] ?: true,
+        backupBodyEvolutionEnabled = prefs[Keys.BACKUP_BODY_EVOLUTION] ?: true,
+        sessionNeedsReauth = prefs[Keys.SESSION_NEEDS_REAUTH] ?: false,
         localDataRevision = prefs[Keys.LOCAL_DATA_REVISION] ?: 0L,
         lastBackedUpRevision = prefs[Keys.LAST_BACKED_UP_REVISION] ?: -1L,
         lastBackedUpManifestSha256 = prefs[Keys.LAST_BACKED_UP_SHA],
@@ -290,6 +371,7 @@ class FitSettingsDataStore(private val context: Context) : FitPreferencesStore {
             expiresAtEpochSec = prefs[Keys.SB_EXPIRES_AT] ?: 0L,
             userId = userId,
             email = prefs[Keys.SB_EMAIL].orEmpty(),
+            displayName = prefs[Keys.SB_DISPLAY_NAME].orEmpty(),
         )
     }
 }

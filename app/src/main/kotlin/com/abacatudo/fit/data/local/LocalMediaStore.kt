@@ -131,8 +131,11 @@ class LocalMediaStore(private val rootFilesDir: File) {
         resolveSafeRelativeFile(relativePath)?.let { runCatching { it.delete() } }
     }
 
-    fun replaceFoldersAtomicallyFromStaging(stagingRoot: File) {
-        ALLOWED_FOLDERS.forEach { folder ->
+    fun replaceFoldersAtomicallyFromStaging(
+        stagingRoot: File,
+        folders: Set<String> = ALLOWED_FOLDERS,
+    ) {
+        folders.intersect(ALLOWED_FOLDERS).forEach { folder ->
             val targetDir = dirFor(folder)
             targetDir.listFiles()?.forEach { runCatching { it.deleteRecursively() } }
             val stagedDir = File(stagingRoot, folder)
@@ -141,6 +144,12 @@ class LocalMediaStore(private val rootFilesDir: File) {
                     src.copyTo(File(targetDir, src.name), overwrite = true)
                 }
             }
+        }
+    }
+
+    fun clearAllMediaFolders() {
+        ALLOWED_FOLDERS.forEach { folder ->
+            dirFor(folder).listFiles()?.forEach { runCatching { it.deleteRecursively() } }
         }
     }
 

@@ -45,8 +45,15 @@ data class CloudBackupMetadataRemote(
     val updatedAtIso: String,
 )
 
+data class FitAuthOutcome(
+    val session: StoredSupabaseSession,
+    val requiresEmailConfirmation: Boolean,
+)
+
 interface FitBackendClient {
+    suspend fun signUp(email: String, password: String, displayName: String): RemoteResult<FitAuthOutcome>
     suspend fun signIn(email: String, password: String): RemoteResult<StoredSupabaseSession>
+    suspend fun refreshSessionIfNeeded(minRemainingSec: Long = 600L): Boolean = true
     suspend fun signOut(): RemoteResult<Unit>
     suspend fun fetchMyGroups(): RemoteResult<List<AbacatudoGroup>>
     suspend fun uploadCheckinPhoto(storagePath: String, jpegBytes: ByteArray): RemoteResult<String>
@@ -91,12 +98,102 @@ class SupabaseFitClient(
 
     private val refreshMutex = Mutex()
 
+    override suspend fun signUp(
+        email: String,
+        password: String,
+        displayName: String,
+    ): RemoteResult<FitAuthOutcome> {
+        val config = validateConfig() ?: return notConfiguredError()
+        if (!isOnline()) return offlineError()
+
+        val cleanEmail = email.trim().lowercase()
+        val cleanName = displayName.trim()
+        val payload = buildJsonObject {
+            put("email", cleanEmail)
+            put("password", password)
+            put("data", buildJsonObject { put("display_name", cleanName) })
+        }.toString()
+
+        val raw = withContext(Dispatchers.IO) {
+            val req = Request.Builder()
+                .url("${config.url}/auth/v1/signup")
+                .post(payload.toRequestBody(JSON_MEDIA_TYPE))
+                .header("apikey", config.anonKey)
+                .header("Content-Type", "application/json")
+                .build()
+            executeRaw(req)
+        }
+        return when (val r = raw.toResult()) {
+            is RemoteResult.Error -> r
+            is RemoteResult.Success -> {
+                val root = runCatching { json.decodeFromString<JsonObject>(r.data) }.getOrNull()
+                    ?: return parseError()
+
+                val accessToken = (root["access_token"] as? JsonPrimitive)?.content.orEmpty()
+                val refreshToken = (root["refresh_token"] as? JsonPrimitive)?.content.orEmpty()
+                val expiresIn = (root["expires_in"] as? JsonPrimitive)?.content?.toLongOrNull() ?: 3600L
+                val expiresAt = (root["expires_at"] as? JsonPrimitive)?.content?.toLongOrNull()
+                    ?: (nowEpochSecProvider() + expiresIn)
+
+                val userObj = (root["user"] as? JsonObject) ?: root
+                val userId = (userObj["id"] as? JsonPrimitive)?.content.orEmpty()
+                val userEmail = (userObj["email"] as? JsonPrimitive)?.content.orEmpty().ifBlank { cleanEmail }
+                val metaObj = userObj["user_metadata"] as? JsonObject
+                val metaName = (metaObj?.get("display_name") as? JsonPrimitive)?.content.orEmpty()
+                val resolvedName = metaName.ifBlank { cleanName }
+
+                if (accessToken.isNotBlank() && userId.isNotBlank()) {
+                    val sess = StoredSupabaseSession(
+                        accessToken = accessToken,
+                        refreshToken = refreshToken,
+                        expiresAtEpochSec = expiresAt,
+                        userId = userId,
+                        email = userEmail,
+                        displayName = resolvedName,
+                    )
+                    onSessionUpdated(sess)
+                    if (cleanName.isNotBlank()) {
+                        val profileBody = buildJsonObject { put("p_display_name", cleanName) }.toString()
+                        withContext(Dispatchers.IO) {
+                            val req = Request.Builder()
+                                .url("${config.url}/rest/v1/rpc/ensure_my_profile")
+                                .post(profileBody.toRequestBody(JSON_MEDIA_TYPE))
+                                .header("apikey", config.anonKey)
+                                .header("Authorization", "Bearer $accessToken")
+                                .header("Content-Type", "application/json")
+                                .build()
+                            runCatching { okHttpClient.newCall(req).execute().close() }
+                        }
+                    }
+                    RemoteResult.Success(FitAuthOutcome(sess, requiresEmailConfirmation = false))
+                } else if (userId.isNotBlank()) {
+                    RemoteResult.Success(
+                        FitAuthOutcome(
+                            session = StoredSupabaseSession(
+                                accessToken = "",
+                                refreshToken = "",
+                                expiresAtEpochSec = 0L,
+                                userId = userId,
+                                email = userEmail,
+                                displayName = resolvedName,
+                            ),
+                            requiresEmailConfirmation = true,
+                        ),
+                    )
+                } else {
+                    parseError()
+                }
+            }
+        }
+    }
+
     override suspend fun signIn(email: String, password: String): RemoteResult<StoredSupabaseSession> {
         val config = validateConfig() ?: return notConfiguredError()
         if (!isOnline()) return offlineError()
 
+        val cleanEmail = email.trim().lowercase()
         val payload = buildJsonObject {
-            put("email", email.trim().lowercase())
+            put("email", cleanEmail)
             put("password", password)
         }.toString()
 
@@ -116,17 +213,29 @@ class SupabaseFitClient(
                 val access = dto.accessToken?.takeIf { it.isNotBlank() } ?: return parseError()
                 val refresh = dto.refreshToken?.takeIf { it.isNotBlank() } ?: return parseError()
                 val uid = dto.user?.id?.takeIf { it.isNotBlank() } ?: return parseError()
+                val metaName = (dto.user.userMetadata?.get("display_name") as? JsonPrimitive)?.content.orEmpty()
                 val sess = StoredSupabaseSession(
                     accessToken = access,
                     refreshToken = refresh,
-                    expiresAtEpochSec = nowEpochSecProvider() + (dto.expiresIn ?: 3600L),
+                    expiresAtEpochSec = dto.expiresAt ?: (nowEpochSecProvider() + (dto.expiresIn ?: 3600L)),
                     userId = uid,
-                    email = dto.user.email.orEmpty(),
+                    email = dto.user.email.orEmpty().ifBlank { cleanEmail },
+                    displayName = metaName,
                 )
                 onSessionUpdated(sess)
                 RemoteResult.Success(sess)
             }
         }
+    }
+
+    override suspend fun refreshSessionIfNeeded(minRemainingSec: Long): Boolean {
+        val config = validateConfig() ?: return false
+        val session = sessionProvider() ?: return false
+        if (!isOnline()) return false
+        if (session.expiresAtEpochSec - nowEpochSecProvider() > minRemainingSec) {
+            return true
+        }
+        return refreshSession(config, session.accessToken) != null
     }
 
     override suspend fun signOut(): RemoteResult<Unit> {
@@ -435,12 +544,14 @@ class SupabaseFitClient(
         val dto = decodeDto<SupabaseAuthTokenDto>(result.data) ?: return null
         val access = dto.accessToken?.takeIf { it.isNotBlank() } ?: return null
         val refresh = dto.refreshToken?.takeIf { it.isNotBlank() } ?: latest.refreshToken
+        val metaName = (dto.user?.userMetadata?.get("display_name") as? JsonPrimitive)?.content.orEmpty()
         val updated = StoredSupabaseSession(
             accessToken = access,
             refreshToken = refresh,
-            expiresAtEpochSec = nowEpochSecProvider() + (dto.expiresIn ?: 3600L),
+            expiresAtEpochSec = dto.expiresAt ?: (nowEpochSecProvider() + (dto.expiresIn ?: 3600L)),
             userId = dto.user?.id ?: latest.userId,
             email = dto.user?.email ?: latest.email,
+            displayName = metaName.ifBlank { latest.displayName },
         )
         onSessionUpdated(updated)
         return updated
@@ -490,6 +601,18 @@ class SupabaseFitClient(
     private fun mapHttpError(code: Int, body: String): RemoteResult.Error {
         val upper = body.uppercase()
         return when {
+            upper.contains("USER_ALREADY_REGISTERED") || upper.contains("EMAIL_EXISTS") ->
+                RemoteResult.Error(RemoteErrorKind.FORBIDDEN, "Este e-mail já está cadastrado. Toque em Entrar para acessar sua conta.")
+            upper.contains("EMAIL_NOT_CONFIRMED") ->
+                RemoteResult.Error(RemoteErrorKind.UNAUTHORIZED, "Confirme seu e-mail pelo link enviado antes de entrar.")
+            upper.contains("WEAK_PASSWORD") || upper.contains("PASSWORD_SHOULD_BE") ->
+                RemoteResult.Error(RemoteErrorKind.PARSE_ERROR, "A senha precisa ter pelo menos 6 caracteres.")
+            upper.contains("INVALID_EMAIL") || upper.contains("UNABLE_TO_VALIDATE_EMAIL") ->
+                RemoteResult.Error(RemoteErrorKind.PARSE_ERROR, "Informe um endereço de e-mail válido.")
+            upper.contains("SIGNUP_DISABLED") ->
+                RemoteResult.Error(RemoteErrorKind.FORBIDDEN, "O cadastro de novas contas está desativado no servidor.")
+            code == 429 || upper.contains("OVER_EMAIL_SEND_RATE_LIMIT") || upper.contains("RATE_LIMIT") ->
+                RemoteResult.Error(RemoteErrorKind.NETWORK_ERROR, "Muitas tentativas seguidas. Aguarde alguns instantes e tente novamente.")
             code == 401 -> unauthorizedError()
             code == 403 -> RemoteResult.Error(RemoteErrorKind.FORBIDDEN, "Acesso negado para esta operação.")
             code == 404 || upper.contains("PGRST202") || upper.contains("PGRST205") || upper.contains("OBJECT_NOT_FOUND") ->
@@ -527,6 +650,7 @@ class SupabaseFitClient(
         @SerialName("access_token") val accessToken: String? = null,
         @SerialName("refresh_token") val refreshToken: String? = null,
         @SerialName("expires_in") val expiresIn: Long? = null,
+        @SerialName("expires_at") val expiresAt: Long? = null,
         val user: SupabaseAuthUserDto? = null,
     )
 
@@ -534,6 +658,7 @@ class SupabaseFitClient(
     private data class SupabaseAuthUserDto(
         val id: String? = null,
         val email: String? = null,
+        @SerialName("user_metadata") val userMetadata: JsonObject? = null,
     )
 
     @Serializable

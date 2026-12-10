@@ -33,6 +33,7 @@ class MainActivity : ComponentActivity() {
                 if (event == Lifecycle.Event.ON_START) {
                     container.appUpdateManager.checkOnAppOpen()
                     lifecycleScope.launch {
+                        container.supabaseClient.refreshSessionIfNeeded()
                         container.socialCheckinRepository.flushPendingCheckins()
                         container.cloudBackupCoordinator.triggerAutoBackupOnAppOpen()
                     }

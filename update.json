@@ -1,17 +1,17 @@
 {
-  "versionCode": 2,
-  "versionName": "1.0.1",
-  "tag": "v1.0.1",
-  "publishedAt": "2026-12-10T16:55:07Z",
-  "apkUrl": "https://github.com/tiagoseiboth/abacatudo-fit/releases/download/v1.0.1/abacatudo-fit-v1.0.1.apk",
-  "apkSizeBytes": 15188722,
-  "apkSha256": "735b4f6a4ec127d7da41947e058962d6ae32b1a397c11d1b31049f49b99a95e8",
-  "releaseUrl": "https://github.com/tiagoseiboth/abacatudo-fit/releases/tag/v1.0.1",
+  "versionCode": 3,
+  "versionName": "1.0.2",
+  "tag": "v1.0.2",
+  "publishedAt": "2026-12-10T17:17:18Z",
+  "apkUrl": "https://github.com/tiagoseiboth/abacatudo-fit/releases/download/v1.0.2/abacatudo-fit-v1.0.2.apk",
+  "apkSizeBytes": 15254258,
+  "apkSha256": "2dae4d1808d78c599d061e67e6d9e43348c623ce8be2fdd158ecd4e91d0dc275",
+  "releaseUrl": "https://github.com/tiagoseiboth/abacatudo-fit/releases/tag/v1.0.2",
   "changelog": [
-    "Novo ícone oficial e mascote do Abacatudo Fit no aplicativo",
-    "Redesign completo mantendo a paleta clássica Abacatudo (claro e escuro)",
-    "Nova home com mascote, resumo semanal de treinos/séries e cartões de fichas aprimorados",
-    "Tela de treino ativo mais ergonômica com campos numéricos compactos e barra de progresso",
-    "Gráficos com gradiente, abas segmentadas em Evolução, busca refinada e ajustes de barra do sistema"
+    "Login e criação de conta obrigatórios com sessão persistente neste aparelho",
+    "Desconexão explícita apenas ao optar por Trocar de conta no Perfil",
+    "Nova sub-tela de Backup e restauração dentro do Perfil",
+    "Backup automático por Wi-Fi ativado por padrão para treinos, check-ins e evolução corporal",
+    "Proteção contra sobrescrita de backup ao entrar em novo aparelho e renovação automática de token"
   ]
 }

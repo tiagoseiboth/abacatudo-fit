@@ -120,6 +120,7 @@ class EvolucaoViewModel(
     private val workoutRepository: WorkoutRepository,
     private val bodyRepository: BodyRepository,
     private val socialRepo: SocialCheckinRepository,
+    private val onBodyDataChanged: suspend () -> Unit = {},
 ) : ViewModel() {
 
     val uiState: StateFlow<EvolucaoUiState> = combine(
@@ -163,21 +164,29 @@ class EvolucaoViewModel(
                     notes = notes.trim(),
                 ),
             )
+            onBodyDataChanged()
         }
     }
 
     fun deleteMeasurement(id: String) {
-        viewModelScope.launch { bodyRepository.deleteMeasurement(id) }
+        viewModelScope.launch {
+            bodyRepository.deleteMeasurement(id)
+            onBodyDataChanged()
+        }
     }
 
     fun addProgressPhoto(pose: BodyPoseTag, jpegBytes: ByteArray, notes: String) {
         viewModelScope.launch {
             bodyRepository.addProgressPhoto(LocalDate.now().toString(), pose, jpegBytes, notes)
+            onBodyDataChanged()
         }
     }
 
     fun deleteProgressPhoto(photo: ProgressPhoto) {
-        viewModelScope.launch { bodyRepository.deleteProgressPhoto(photo) }
+        viewModelScope.launch {
+            bodyRepository.deleteProgressPhoto(photo)
+            onBodyDataChanged()
+        }
     }
 
     fun retryPendingCheckins() {

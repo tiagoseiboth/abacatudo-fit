@@ -59,4 +59,6 @@ object FitRoutes {
 
     const val SESSION_DETAIL = "session_detail/{sessionId}"
     fun sessionDetail(sessionId: String): String = "session_detail/$sessionId"
+
+    const val BACKUP_SETTINGS = "backup_settings"
 }

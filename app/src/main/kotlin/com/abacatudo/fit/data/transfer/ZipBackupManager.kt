@@ -64,21 +64,24 @@ class ZipBackupManager(
     suspend fun buildBackupSnapshot(
         includeVideos: Boolean = true,
         maxCloudObjectBytes: Long? = null,
+        includeWorkouts: Boolean = true,
+        includeCheckins: Boolean = true,
+        includeBodyEvolution: Boolean = true,
     ): BackupBuildSnapshot = withContext(Dispatchers.IO) {
         val prefs = preferencesStore.getPreferences()
-        val exercises = exerciseDao.getAllOnce()
-        val mediaEntities = exerciseDao.getAllMediaOnce()
-        val templates = templateDao.getTemplatesOnce()
-        val templateExercises = templateDao.getTemplateExercisesOnce()
-        val sessions = sessionDao.getSessionsOnce()
-        val sessionExercises = sessionDao.getSessionExercisesOnce()
-        val sessionSets = sessionDao.getSessionSetsOnce()
-        val measurements = bodyDao.getMeasurementsOnce()
-        val progressPhotos = bodyDao.getProgressPhotosOnce()
-        val pendingCheckins = socialSyncDao.getPendingCheckinsOnce()
+        val exercises = if (includeWorkouts) exerciseDao.getAllOnce() else emptyList()
+        val mediaEntities = if (includeWorkouts) exerciseDao.getAllMediaOnce() else emptyList()
+        val templates = if (includeWorkouts) templateDao.getTemplatesOnce() else emptyList()
+        val templateExercises = if (includeWorkouts) templateDao.getTemplateExercisesOnce() else emptyList()
+        val sessions = if (includeWorkouts) sessionDao.getSessionsOnce() else emptyList()
+        val sessionExercises = if (includeWorkouts) sessionDao.getSessionExercisesOnce() else emptyList()
+        val sessionSets = if (includeWorkouts) sessionDao.getSessionSetsOnce() else emptyList()
+        val measurements = if (includeBodyEvolution) bodyDao.getMeasurementsOnce() else emptyList()
+        val progressPhotos = if (includeBodyEvolution) bodyDao.getProgressPhotosOnce() else emptyList()
+        val pendingCheckins = if (includeCheckins) socialSyncDao.getPendingCheckinsOnce() else emptyList()
 
         val normalizedSessions = sessions.map { s ->
-            val relCheckin = normalizeCheckinRelativePath(s.checkinLocalPhotoPath)
+            val relCheckin = if (includeCheckins) normalizeCheckinRelativePath(s.checkinLocalPhotoPath) else null
             s.toBackupDto().copy(checkinLocalPhotoPath = relCheckin)
         }
         val normalizedPending = pendingCheckins.map { p ->
@@ -95,6 +98,10 @@ class ZipBackupManager(
                 restVibrationEnabled = prefs.restVibrationEnabled,
                 showRpeColumnDefault = prefs.showRpeColumnDefault,
                 includeVideosInCloudBackup = prefs.includeVideosInCloudBackup,
+                autoBackupWifiEnabled = prefs.autoBackupWifiEnabled,
+                backupWorkoutsEnabled = prefs.backupWorkoutsEnabled,
+                backupCheckinsEnabled = prefs.backupCheckinsEnabled,
+                backupBodyEvolutionEnabled = prefs.backupBodyEvolutionEnabled,
             ),
             exercises = exercises.map { it.toBackupDto() },
             exerciseMedia = mediaEntities.map { it.toBackupDto() },
@@ -111,11 +118,21 @@ class ZipBackupManager(
         val dataJsonBytes = json.encodeToString(BackupDataPayloadDto.serializer(), payload).toByteArray(Charsets.UTF_8)
         val dataJsonSha = LocalMediaStore.sha256HexBytes(dataJsonBytes)
 
+        val allowedFolders = buildSet {
+            if (includeWorkouts) add(LocalMediaStore.FOLDER_EXERCISE_MEDIA)
+            if (includeCheckins) add(LocalMediaStore.FOLDER_CHECKINS)
+            if (includeBodyEvolution) add(LocalMediaStore.FOLDER_PROGRESS)
+        }
+
         val mediaPairs = mutableListOf<Pair<BackupMediaFileEntry, File>>()
         var skipped = 0
         var totalMediaBytes = 0L
 
         mediaStore.listAllBackupMediaFiles().forEach { (relPath, file) ->
+            val folder = relPath.substringBefore('/')
+            if (folder !in allowedFolders) {
+                return@forEach
+            }
             val mime = LocalMediaStore.mimeTypeForFileName(file.name)
             val isVideo = mime.startsWith("video/")
             if (!includeVideos && isVideo) {
@@ -149,6 +166,9 @@ class ZipBackupManager(
             dataJsonSha256 = dataJsonSha,
             totalMediaBytes = totalMediaBytes,
             mediaFiles = mediaPairs.map { it.first },
+            includesWorkouts = includeWorkouts,
+            includesCheckins = includeCheckins,
+            includesBodyEvolution = includeBodyEvolution,
         )
         val manifestBytes = json.encodeToString(BackupManifestDto.serializer(), manifest).toByteArray(Charsets.UTF_8)
         val manifestSha = LocalMediaStore.sha256HexBytes(manifestBytes)
@@ -256,7 +276,13 @@ class ZipBackupManager(
             }
 
             val payload = json.decodeFromString(BackupDataPayloadDto.serializer(), dBytes.toString(Charsets.UTF_8))
-            applyValidatedRestore(payload, stagingCanonical)
+            applyValidatedRestore(
+                payload = payload,
+                stagingMediaRoot = stagingCanonical,
+                restoreWorkouts = manifest.includesWorkouts,
+                restoreCheckins = manifest.includesCheckins,
+                restoreBodyEvolution = manifest.includesBodyEvolution,
+            )
 
             Result.success(
                 BackupRestoreSummary(
@@ -275,29 +301,64 @@ class ZipBackupManager(
     suspend fun applyValidatedRestore(
         payload: BackupDataPayloadDto,
         stagingMediaRoot: File,
+        restoreWorkouts: Boolean = true,
+        restoreCheckins: Boolean = true,
+        restoreBodyEvolution: Boolean = true,
     ) {
-        mediaStore.replaceFoldersAtomicallyFromStaging(stagingMediaRoot)
+        val foldersToReplace = buildSet {
+            if (restoreWorkouts) add(LocalMediaStore.FOLDER_EXERCISE_MEDIA)
+            if (restoreCheckins) add(LocalMediaStore.FOLDER_CHECKINS)
+            if (restoreBodyEvolution) add(LocalMediaStore.FOLDER_PROGRESS)
+        }
 
-        val resolvedSessions = payload.sessions.map { s ->
-            val absCheckin = resolveRestoredCheckinAbsolutePath(s.checkinLocalPhotoPath)
-            s.toEntity(resolvedCheckinPhotoPath = absCheckin)
+        val existingSessions = sessionDao.getSessionsOnce()
+        val existingSessionsById = existingSessions.associateBy { it.id }
+
+        val finalExercises = if (restoreWorkouts) payload.exercises.map { it.toEntity() } else exerciseDao.getAllOnce()
+        val finalExerciseMedia = if (restoreWorkouts) payload.exerciseMedia.map { it.toEntity() } else exerciseDao.getAllMediaOnce()
+        val finalTemplates = if (restoreWorkouts) payload.templates.map { it.toEntity() } else templateDao.getTemplatesOnce()
+        val finalTemplateExercises = if (restoreWorkouts) payload.templateExercises.map { it.toEntity() } else templateDao.getTemplateExercisesOnce()
+        val finalSessions = if (restoreWorkouts) {
+            payload.sessions.map { s ->
+                if (restoreCheckins) {
+                    val absCheckin = resolveRestoredCheckinAbsolutePath(s.checkinLocalPhotoPath)
+                    s.toEntity(resolvedCheckinPhotoPath = absCheckin)
+                } else {
+                    val localMatch = existingSessionsById[s.id]
+                    s.toEntity(resolvedCheckinPhotoPath = localMatch?.checkinLocalPhotoPath).copy(
+                        linkedCheckinId = localMatch?.linkedCheckinId ?: s.linkedCheckinId,
+                    )
+                }
+            }
+        } else {
+            existingSessions
         }
-        val resolvedPending = payload.pendingCheckins.map { p ->
-            val absCheckin = resolveRestoredCheckinAbsolutePath(p.localPhotoPath) ?: p.localPhotoPath
-            p.toEntity(resolvedPhotoPath = absCheckin)
+        val finalSessionExercises = if (restoreWorkouts) payload.sessionExercises.map { it.toEntity() } else sessionDao.getSessionExercisesOnce()
+        val finalSessionSets = if (restoreWorkouts) payload.sessionSets.map { it.toEntity() } else sessionDao.getSessionSetsOnce()
+        val finalMeasurements = if (restoreBodyEvolution) payload.bodyMeasurements.map { it.toEntity() } else bodyDao.getMeasurementsOnce()
+        val finalProgressPhotos = if (restoreBodyEvolution) payload.progressPhotos.map { it.toEntity() } else bodyDao.getProgressPhotosOnce()
+        val finalPendingCheckins = if (restoreCheckins) {
+            payload.pendingCheckins.map { p ->
+                val absCheckin = resolveRestoredCheckinAbsolutePath(p.localPhotoPath) ?: p.localPhotoPath
+                p.toEntity(resolvedPhotoPath = absCheckin)
+            }
+        } else {
+            socialSyncDao.getPendingCheckinsOnce()
         }
+
+        mediaStore.replaceFoldersAtomicallyFromStaging(stagingMediaRoot, foldersToReplace)
 
         backupRestoreDao.replaceAllUserData(
-            exercises = payload.exercises.map { it.toEntity() },
-            exerciseMedia = payload.exerciseMedia.map { it.toEntity() },
-            templates = payload.templates.map { it.toEntity() },
-            templateExercises = payload.templateExercises.map { it.toEntity() },
-            sessions = resolvedSessions,
-            sessionExercises = payload.sessionExercises.map { it.toEntity() },
-            sessionSets = payload.sessionSets.map { it.toEntity() },
-            bodyMeasurements = payload.bodyMeasurements.map { it.toEntity() },
-            progressPhotos = payload.progressPhotos.map { it.toEntity() },
-            pendingCheckins = resolvedPending,
+            exercises = finalExercises,
+            exerciseMedia = finalExerciseMedia,
+            templates = finalTemplates,
+            templateExercises = finalTemplateExercises,
+            sessions = finalSessions,
+            sessionExercises = finalSessionExercises,
+            sessionSets = finalSessionSets,
+            bodyMeasurements = finalMeasurements,
+            progressPhotos = finalProgressPhotos,
+            pendingCheckins = finalPendingCheckins,
         )
 
         val pref = payload.preferences
@@ -309,7 +370,29 @@ class ZipBackupManager(
             showRpeColumnDefault = pref.showRpeColumnDefault,
             includeVideosInCloudBackup = pref.includeVideosInCloudBackup,
             themeMode = ThemeMode.fromRaw(pref.themeMode),
+            autoBackupWifiEnabled = pref.autoBackupWifiEnabled,
+            backupWorkoutsEnabled = pref.backupWorkoutsEnabled,
+            backupCheckinsEnabled = pref.backupCheckinsEnabled,
+            backupBodyEvolutionEnabled = pref.backupBodyEvolutionEnabled,
         )
+    }
+
+    suspend fun clearAllLocalUserData(reseedExercises: suspend () -> Unit = {}) = withContext(Dispatchers.IO) {
+        mediaStore.clearAllMediaFolders()
+        backupRestoreDao.replaceAllUserData(
+            exercises = emptyList(),
+            exerciseMedia = emptyList(),
+            templates = emptyList(),
+            templateExercises = emptyList(),
+            sessions = emptyList(),
+            sessionExercises = emptyList(),
+            sessionSets = emptyList(),
+            bodyMeasurements = emptyList(),
+            progressPhotos = emptyList(),
+            pendingCheckins = emptyList(),
+        )
+        preferencesStore.resetCloudBackupTracking(resetRevision = true)
+        reseedExercises()
     }
 
     private fun resolveRestoredCheckinAbsolutePath(storedPath: String?): String? {

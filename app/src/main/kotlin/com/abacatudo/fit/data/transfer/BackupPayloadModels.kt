@@ -35,6 +35,9 @@ data class BackupManifestDto(
     val dataJsonSha256: String,
     val totalMediaBytes: Long,
     val mediaFiles: List<BackupMediaFileEntry> = emptyList(),
+    val includesWorkouts: Boolean = true,
+    val includesCheckins: Boolean = true,
+    val includesBodyEvolution: Boolean = true,
 )
 
 @Serializable
@@ -46,6 +49,10 @@ data class BackupPreferencesDto(
     val restVibrationEnabled: Boolean = true,
     val showRpeColumnDefault: Boolean = false,
     val includeVideosInCloudBackup: Boolean = true,
+    val autoBackupWifiEnabled: Boolean = true,
+    val backupWorkoutsEnabled: Boolean = true,
+    val backupCheckinsEnabled: Boolean = true,
+    val backupBodyEvolutionEnabled: Boolean = true,
 )
 
 @Serializable

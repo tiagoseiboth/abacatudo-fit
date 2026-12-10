@@ -1,12 +1,11 @@
 package com.abacatudo.fit.ui.screens.perfil
 
-import android.net.Uri
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -20,15 +19,17 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CloudDone
-import androidx.compose.material.icons.outlined.FolderZip
 import androidx.compose.material.icons.outlined.PersonOutline
 import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -48,7 +49,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -81,7 +81,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import java.time.LocalDate
 import java.util.Locale
 
 data class PerfilUiState(
@@ -99,6 +98,7 @@ class PerfilViewModel(
     private val zipBackupManager: ZipBackupManager,
     private val cloudBackupCoordinator: CloudBackupCoordinator,
     private val appUpdateManager: AppUpdateManager,
+    private val reseedCatalog: suspend () -> Unit = {},
 ) : ViewModel() {
 
     private val isBusy = MutableStateFlow(false)
@@ -135,14 +135,18 @@ class PerfilViewModel(
     fun setRestSound(enabled: Boolean) = viewModelScope.launch { preferencesStore.setRestSoundEnabled(enabled) }
     fun setRestVibration(enabled: Boolean) = viewModelScope.launch { preferencesStore.setRestVibrationEnabled(enabled) }
     fun setShowRpeDefault(show: Boolean) = viewModelScope.launch { preferencesStore.setShowRpeColumnDefault(show) }
-    fun setIncludeVideosBackup(inc: Boolean) = viewModelScope.launch { preferencesStore.setIncludeVideosInCloudBackup(inc) }
 
-    fun signIn(email: String, password: String) {
+    fun reauthenticate(password: String) {
+        val email = uiState.value.authSession?.email.orEmpty()
+        if (email.isBlank() || password.isBlank()) {
+            message.value = "Digite sua senha para renovar o acesso."
+            return
+        }
         viewModelScope.launch {
             isBusy.value = true
             when (val res = socialRepo.signIn(email, password)) {
                 is RemoteResult.Success -> {
-                    message.value = "Conectado como ${res.data.email}!"
+                    message.value = "Acesso na nuvem renovado!"
                     cloudBackupCoordinator.refreshRemoteSummary()
                     cloudBackupCoordinator.triggerAutoBackupOnAppOpen()
                 }
@@ -152,9 +156,14 @@ class PerfilViewModel(
         }
     }
 
-    fun signOut() = viewModelScope.launch {
-        socialRepo.signOut()
-        message.value = "Conta desconectada."
+    fun switchAccount(clearLocalData: Boolean) = viewModelScope.launch {
+        isBusy.value = true
+        socialRepo.switchAccountSignOut(
+            clearLocalData = clearLocalData,
+            onClearLocalData = { zipBackupManager.clearAllLocalUserData(reseedCatalog) },
+        )
+        cloudBackupCoordinator.resetUiState()
+        isBusy.value = false
     }
 
     fun refreshGroups() = viewModelScope.launch {
@@ -166,64 +175,6 @@ class PerfilViewModel(
         isBusy.value = false
     }
 
-    fun exportZip(openOutputStream: () -> java.io.OutputStream?) {
-        viewModelScope.launch {
-            isBusy.value = true
-            val out = openOutputStream()
-            if (out == null) {
-                message.value = "Não foi possível abrir o destino do backup."
-            } else {
-                val res = out.use { zipBackupManager.exportZipToStream(it) }
-                res.onSuccess {
-                    message.value = "Backup .zip exportado (${it.sessionsCount} treino(s), ${it.mediaFilesCount} mídia(s))."
-                }.onFailure {
-                    message.value = it.message ?: "Erro ao gerar backup."
-                }
-            }
-            isBusy.value = false
-        }
-    }
-
-    fun restoreZip(openInputStream: () -> java.io.InputStream?) {
-        viewModelScope.launch {
-            isBusy.value = true
-            val input = openInputStream()
-            if (input == null) {
-                message.value = "Não foi possível abrir o arquivo selecionado."
-            } else {
-                val res = input.use { zipBackupManager.restoreZipFromStream(it) }
-                res.onSuccess {
-                    message.value = "Backup restaurado (${it.sessionsCount} treino(s), ${it.mediaFilesCount} mídia(s))."
-                }.onFailure {
-                    message.value = it.message ?: "Erro ao restaurar backup .zip."
-                }
-            }
-            isBusy.value = false
-        }
-    }
-
-    fun runManualCloudBackup() {
-        viewModelScope.launch {
-            val res = cloudBackupCoordinator.runManualBackup()
-            res.onSuccess {
-                message.value = "Backup na nuvem concluído (${it.sessionsCount} treino(s), ${it.mediaFilesCount} arquivo(s))."
-            }.onFailure {
-                message.value = it.message ?: "Falha no backup na nuvem."
-            }
-        }
-    }
-
-    fun restoreFromCloud() {
-        viewModelScope.launch {
-            val res = cloudBackupCoordinator.restoreFromCloud()
-            res.onSuccess {
-                message.value = "Dados e fotos restaurados da nuvem (${it.sessionsCount} treino(s), ${it.mediaFilesCount} arquivo(s))."
-            }.onFailure {
-                message.value = it.message ?: "Falha ao restaurar da nuvem."
-            }
-        }
-    }
-
     fun checkUpdates() = appUpdateManager.checkManually()
     fun openUpdateDialog() = appUpdateManager.openUpdateDialog()
     fun clearMessage() {
@@ -232,40 +183,25 @@ class PerfilViewModel(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun PerfilScreen(
     viewModel: PerfilViewModel,
+    onOpenBackupSettings: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val updateState by viewModel.updateState.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
-    val context = LocalContext.current
     val extras = LocalAbacatudoFitColors.current
 
-    var emailInput by remember { mutableStateOf("") }
-    var passwordInput by remember { mutableStateOf("") }
     var restSecInput by remember(state.preferences.defaultRestSec) {
         mutableStateOf(state.preferences.defaultRestSec.toString())
     }
-    var pendingRestoreZipUri by remember { mutableStateOf<Uri?>(null) }
-    var confirmCloudRestore by remember { mutableStateOf(false) }
-
-    val exportZipLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.CreateDocument("application/zip"),
-    ) { uri: Uri? ->
-        if (uri != null) {
-            viewModel.exportZip { context.contentResolver.openOutputStream(uri) }
-        }
-    }
-
-    val importZipLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument(),
-    ) { uri: Uri? ->
-        if (uri != null) {
-            pendingRestoreZipUri = uri
-        }
-    }
+    var showSwitchAccountDialog by remember { mutableStateOf(false) }
+    var clearLocalOnSwitch by remember { mutableStateOf(false) }
+    var showReauthDialog by remember { mutableStateOf(false) }
+    var reauthPasswordInput by remember { mutableStateOf("") }
 
     LaunchedEffect(state.message, state.cloudBackup.errorMessage) {
         val msg = state.message ?: state.cloudBackup.errorMessage ?: return@LaunchedEffect
@@ -286,8 +222,9 @@ fun PerfilScreen(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            // Cartão de identidade com mascote e status da conta
+            // Cartão de identidade com mascote e dados da conta
             item {
+                val displayName = state.authSession?.displayName?.ifBlank { "Abacatudo Fit" } ?: "Abacatudo Fit"
                 FitCard {
                     Box(
                         modifier = Modifier
@@ -316,14 +253,14 @@ fun PerfilScreen(
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
                                     Text(
-                                        text = "Abacatudo Fit",
+                                        text = displayName,
                                         style = MaterialTheme.typography.titleLarge,
                                         color = MaterialTheme.colorScheme.primary,
                                     )
                                     FitPillBadge(text = "v${updateState.currentVersionName}")
                                 }
                                 Text(
-                                    text = state.authSession?.email ?: "Modo offline ativo",
+                                    text = state.authSession?.email.orEmpty(),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -333,8 +270,9 @@ fun PerfilScreen(
                 }
             }
 
-            // Conta opcional do Abacatudo
+            // Conta conectada
             item {
+                val needsReauth = state.preferences.sessionNeedsReauth
                 FitCard {
                     Column(
                         modifier = Modifier.padding(14.dp),
@@ -342,152 +280,136 @@ fun PerfilScreen(
                     ) {
                         FitSectionHeader(
                             icon = Icons.Outlined.PersonOutline,
-                            title = "Conta Abacatudo",
-                            subtitle = "Opcional · grupos e nuvem",
+                            title = "Conta conectada",
+                            subtitle = "Login salvo neste aparelho",
+                            trailing = {
+                                FitPillBadge(
+                                    text = if (needsReauth) "Renovar acesso" else "Sessão ativa",
+                                    containerColor = if (needsReauth) {
+                                        MaterialTheme.colorScheme.error.copy(alpha = 0.14f)
+                                    } else {
+                                        MaterialTheme.colorScheme.primaryContainer
+                                    },
+                                    contentColor = if (needsReauth) {
+                                        MaterialTheme.colorScheme.error
+                                    } else {
+                                        MaterialTheme.colorScheme.onPrimaryContainer
+                                    },
+                                )
+                            },
                         )
-                        if (state.authSession == null) {
-                            Text(
-                                text = "Use a mesma conta do Abacatudo Receitas para publicar treinos nos grupos e salvar backup na nuvem.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            OutlinedTextField(
-                                value = emailInput,
-                                onValueChange = { emailInput = it },
-                                label = { Text("E-mail") },
-                                shape = RoundedCornerShape(14.dp),
-                                singleLine = true,
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                            OutlinedTextField(
-                                value = passwordInput,
-                                onValueChange = { passwordInput = it },
-                                label = { Text("Senha") },
-                                visualTransformation = PasswordVisualTransformation(),
-                                shape = RoundedCornerShape(14.dp),
-                                singleLine = true,
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                            Button(
-                                onClick = { viewModel.signIn(emailInput, passwordInput) },
-                                enabled = emailInput.isNotBlank() && passwordInput.isNotBlank() && !state.isBusy,
+
+                        if (needsReauth) {
+                            FilledTonalButton(
+                                onClick = {
+                                    reauthPasswordInput = ""
+                                    showReauthDialog = true
+                                },
                                 shape = RoundedCornerShape(12.dp),
                                 modifier = Modifier.fillMaxWidth(),
-                            ) { Text("Entrar") }
-                        } else {
-                            Text(
-                                text = "Conectado: ${state.authSession?.email}",
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                            Text(
-                                text = "${state.groups.size} grupo(s) disponível(is): ${state.groups.joinToString { it.name }}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                FilledTonalButton(
-                                    onClick = viewModel::refreshGroups,
-                                    shape = RoundedCornerShape(12.dp),
-                                    modifier = Modifier.weight(1f),
-                                ) { Text("Atualizar grupos") }
-                                OutlinedButton(
-                                    onClick = viewModel::signOut,
-                                    shape = RoundedCornerShape(12.dp),
-                                    modifier = Modifier.weight(1f),
-                                ) { Text("Sair") }
-                            }
+                            ) { Text("Renovar acesso na nuvem") }
+                        }
+
+                        Text(
+                            text = if (state.groups.isEmpty()) {
+                                "Nenhum grupo sincronizado no momento."
+                            } else {
+                                "${state.groups.size} grupo(s) disponível(is): ${state.groups.joinToString { it.name }}"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FilledTonalButton(
+                                onClick = viewModel::refreshGroups,
+                                enabled = !state.isBusy,
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.weight(1f),
+                            ) { Text("Atualizar grupos") }
+                            OutlinedButton(
+                                onClick = {
+                                    clearLocalOnSwitch = false
+                                    showSwitchAccountDialog = true
+                                },
+                                enabled = !state.isBusy,
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.weight(1f),
+                            ) { Text("Trocar de conta") }
                         }
                     }
                 }
             }
 
-            // Backup na nuvem (Supabase)
+            // Cartão único clicável que abre a sub-tela de Backup
             item {
-                FitCard {
+                val prefs = state.preferences
+                val lastAt = state.cloudBackup.lastRemoteUpdatedAtIso ?: prefs.lastBackedUpAtIso
+                val lastBytes = state.cloudBackup.lastRemoteTotalBytes.takeIf { it > 0L } ?: prefs.lastBackedUpTotalBytes
+
+                FitCard(onClick = onOpenBackupSettings) {
                     Column(
                         modifier = Modifier.padding(14.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         FitSectionHeader(
                             icon = Icons.Outlined.CloudDone,
-                            title = "Backup na nuvem",
-                            subtitle = "Supabase · automático no Wi-Fi",
+                            title = "Backup e restauração",
+                            subtitle = if (prefs.autoBackupWifiEnabled) "Automático no Wi-Fi ativo" else "Backup automático pausado",
+                            trailing = {
+                                Icon(
+                                    imageVector = Icons.Rounded.ChevronRight,
+                                    contentDescription = "Abrir configurações de backup",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            },
                         )
-                        Text(
-                            text = "Inclui treinos, fichas, medidas, fotos de progresso, mídias e fotos de check-in. Dispara automaticamente no Wi-Fi ao abrir o app ou finalizar um treino.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        if (state.cloudBackup.isRunning) {
-                            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                            state.cloudBackup.statusMessage?.let { Text(it, style = MaterialTheme.typography.labelSmall) }
-                        }
-                        val lastAt = state.cloudBackup.lastRemoteUpdatedAtIso ?: state.preferences.lastBackedUpAtIso
-                        val lastBytes = state.cloudBackup.lastRemoteTotalBytes.takeIf { it > 0L } ?: state.preferences.lastBackedUpTotalBytes
-                        if (lastAt != null) {
-                            val mb = String.format(Locale.forLanguageTag("pt-BR"), "%.2f MB", lastBytes / (1024.0 * 1024.0))
-                            FitPillBadge(text = "Último envio: ${lastAt.take(10)} • $mb")
-                        }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = "Incluir vídeos anexados no backup na nuvem (≤ 25 MB)",
-                                modifier = Modifier.weight(1f),
-                                style = MaterialTheme.typography.bodySmall,
-                            )
-                            Switch(checked = state.preferences.includeVideosInCloudBackup, onCheckedChange = viewModel::setIncludeVideosBackup)
-                        }
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(
-                                onClick = viewModel::runManualCloudBackup,
-                                enabled = state.authSession != null && !state.cloudBackup.isRunning,
-                                shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier.weight(1f),
-                            ) { Text("Fazer backup agora") }
-                            OutlinedButton(
-                                onClick = { confirmCloudRestore = true },
-                                enabled = state.authSession != null && !state.cloudBackup.isRunning,
-                                shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier.weight(1f),
-                            ) { Text("Restaurar nuvem") }
-                        }
-                    }
-                }
-            }
 
-            // Backup completo local (.zip)
-            item {
-                FitCard {
-                    Column(
-                        modifier = Modifier.padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        FitSectionHeader(
-                            icon = Icons.Outlined.FolderZip,
-                            title = "Backup local (.zip)",
-                        )
-                        Text(
-                            text = "Exporta ou restaura treinos, fichas, medidas, fotos de progresso, mídias e fotos de check-in em um arquivo único.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(
-                                onClick = { exportZipLauncher.launch("abacatudo-fit-backup-${LocalDate.now()}.zip") },
-                                enabled = !state.isBusy,
-                                shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier.weight(1f),
-                            ) { Text("Exportar .zip") }
-                            OutlinedButton(
-                                onClick = { importZipLauncher.launch(arrayOf("application/zip", "application/octet-stream", "*/*")) },
-                                enabled = !state.isBusy,
-                                shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier.weight(1f),
-                            ) { Text("Restaurar .zip") }
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            if (prefs.autoBackupWifiEnabled) {
+                                FitPillBadge(text = "Wi-Fi auto")
+                            }
+                            if (prefs.backupWorkoutsEnabled) {
+                                FitPillBadge(
+                                    text = "Treinos",
+                                    containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            if (prefs.backupCheckinsEnabled) {
+                                FitPillBadge(
+                                    text = "Check-in",
+                                    containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            if (prefs.backupBodyEvolutionEnabled) {
+                                FitPillBadge(
+                                    text = "Evolução corporal",
+                                    containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+
+                        if (state.cloudBackup.remoteBackupAvailableToRestore) {
+                            FitPillBadge(text = "Backup na nuvem encontrado para restaurar")
+                        } else if (lastAt != null) {
+                            val mb = String.format(Locale.forLanguageTag("pt-BR"), "%.2f MB", lastBytes / (1024.0 * 1024.0))
+                            Text(
+                                text = "Último envio: ${lastAt.take(10)} • $mb",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        } else {
+                            Text(
+                                text = "Toque para configurar treinos, check-ins, evolução corporal e exportação .zip.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                         }
                     }
                 }
@@ -588,42 +510,85 @@ fun PerfilScreen(
         }
     }
 
-    pendingRestoreZipUri?.let { uri ->
+    if (showSwitchAccountDialog) {
         AlertDialog(
-            onDismissRequest = { pendingRestoreZipUri = null },
+            onDismissRequest = { showSwitchAccountDialog = false },
             shape = RoundedCornerShape(24.dp),
-            title = { Text("Restaurar backup .zip?") },
-            text = { Text("Os dados e fotos locais atuais serão substituídos pelo conteúdo deste backup.") },
+            title = { Text("Trocar de conta?") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "Sua conta atual permanece conectada automaticamente até que você confirme a troca abaixo.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Checkbox(
+                            checked = clearLocalOnSwitch,
+                            onCheckedChange = { clearLocalOnSwitch = it },
+                        )
+                        Text(
+                            text = "Limpar treinos, fotos e medidas locais deste aparelho",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                }
+            },
             confirmButton = {
                 Button(
                     onClick = {
-                        val target = uri
-                        pendingRestoreZipUri = null
-                        viewModel.restoreZip { context.contentResolver.openInputStream(target) }
+                        showSwitchAccountDialog = false
+                        viewModel.switchAccount(clearLocalData = clearLocalOnSwitch)
                     },
                     shape = RoundedCornerShape(12.dp),
-                ) { Text("Restaurar") }
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError,
+                    ),
+                ) { Text("Trocar de conta") }
             },
-            dismissButton = { TextButton(onClick = { pendingRestoreZipUri = null }) { Text("Cancelar") } },
+            dismissButton = { TextButton(onClick = { showSwitchAccountDialog = false }) { Text("Cancelar") } },
         )
     }
 
-    if (confirmCloudRestore) {
+    if (showReauthDialog) {
         AlertDialog(
-            onDismissRequest = { confirmCloudRestore = false },
+            onDismissRequest = { showReauthDialog = false },
             shape = RoundedCornerShape(24.dp),
-            title = { Text("Restaurar backup da nuvem?") },
-            text = { Text("Seus treinos, fichas e fotos locais atuais serão substituídos pela versão salva na sua conta Supabase.") },
+            title = { Text("Renovar sessão na nuvem") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = state.authSession?.email.orEmpty(),
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    OutlinedTextField(
+                        value = reauthPasswordInput,
+                        onValueChange = { reauthPasswordInput = it },
+                        label = { Text("Senha") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        shape = RoundedCornerShape(12.dp),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            },
             confirmButton = {
                 Button(
                     onClick = {
-                        confirmCloudRestore = false
-                        viewModel.restoreFromCloud()
+                        val pw = reauthPasswordInput
+                        reauthPasswordInput = ""
+                        showReauthDialog = false
+                        viewModel.reauthenticate(pw)
                     },
+                    enabled = reauthPasswordInput.isNotBlank(),
                     shape = RoundedCornerShape(12.dp),
-                ) { Text("Restaurar da nuvem") }
+                ) { Text("Renovar") }
             },
-            dismissButton = { TextButton(onClick = { confirmCloudRestore = false }) { Text("Cancelar") } },
+            dismissButton = { TextButton(onClick = { showReauthDialog = false }) { Text("Cancelar") } },
         )
     }
 }

@@ -25,6 +25,7 @@ import com.abacatudo.fit.data.local.WorkoutSessionEntity
 import com.abacatudo.fit.data.local.WorkoutTemplateEntity
 import com.abacatudo.fit.data.remote.CheckinUploadOutcome
 import com.abacatudo.fit.data.remote.CloudBackupMetadataRemote
+import com.abacatudo.fit.data.remote.FitAuthOutcome
 import com.abacatudo.fit.data.remote.FitBackendClient
 import com.abacatudo.fit.data.remote.RemoteErrorKind
 import com.abacatudo.fit.data.remote.RemoteResult
@@ -67,6 +68,34 @@ class FakePreferencesStore(
         prefsState.value = prefsState.value.copy(includeVideosInCloudBackup = include)
         bumpLocalDataRevision()
     }
+    override suspend fun setAutoBackupWifiEnabled(enabled: Boolean) {
+        prefsState.value = prefsState.value.copy(autoBackupWifiEnabled = enabled)
+    }
+    override suspend fun setBackupWorkoutsEnabled(enabled: Boolean) {
+        prefsState.value = prefsState.value.copy(backupWorkoutsEnabled = enabled)
+        bumpLocalDataRevision()
+    }
+    override suspend fun setBackupCheckinsEnabled(enabled: Boolean) {
+        prefsState.value = prefsState.value.copy(backupCheckinsEnabled = enabled)
+        bumpLocalDataRevision()
+    }
+    override suspend fun setBackupBodyEvolutionEnabled(enabled: Boolean) {
+        prefsState.value = prefsState.value.copy(backupBodyEvolutionEnabled = enabled)
+        bumpLocalDataRevision()
+    }
+    override suspend fun setSessionNeedsReauth(needsReauth: Boolean) {
+        prefsState.value = prefsState.value.copy(sessionNeedsReauth = needsReauth)
+    }
+    override suspend fun resetCloudBackupTracking(resetRevision: Boolean) {
+        prefsState.value = prefsState.value.copy(
+            lastBackedUpRevision = -1L,
+            lastBackedUpManifestSha256 = null,
+            lastBackedUpAtIso = null,
+            lastBackedUpTotalBytes = 0L,
+            lastBackedUpUserId = null,
+            localDataRevision = if (resetRevision) 0L else prefsState.value.localDataRevision,
+        )
+    }
 
     override suspend fun bumpLocalDataRevision(): Long {
         val next = prefsState.value.localDataRevision + 1L
@@ -98,6 +127,10 @@ class FakePreferencesStore(
         showRpeColumnDefault: Boolean,
         includeVideosInCloudBackup: Boolean,
         themeMode: ThemeMode,
+        autoBackupWifiEnabled: Boolean,
+        backupWorkoutsEnabled: Boolean,
+        backupCheckinsEnabled: Boolean,
+        backupBodyEvolutionEnabled: Boolean,
     ) {
         prefsState.value = prefsState.value.copy(
             defaultRestSec = defaultRestSec,
@@ -107,12 +140,22 @@ class FakePreferencesStore(
             showRpeColumnDefault = showRpeColumnDefault,
             includeVideosInCloudBackup = includeVideosInCloudBackup,
             themeMode = themeMode,
+            autoBackupWifiEnabled = autoBackupWifiEnabled,
+            backupWorkoutsEnabled = backupWorkoutsEnabled,
+            backupCheckinsEnabled = backupCheckinsEnabled,
+            backupBodyEvolutionEnabled = backupBodyEvolutionEnabled,
         )
         bumpLocalDataRevision()
     }
 
-    override suspend fun saveSession(session: StoredSupabaseSession) { sessionState.value = session }
-    override suspend fun clearSession() { sessionState.value = null }
+    override suspend fun saveSession(session: StoredSupabaseSession) {
+        sessionState.value = session
+        prefsState.value = prefsState.value.copy(sessionNeedsReauth = false)
+    }
+    override suspend fun clearSession() {
+        sessionState.value = null
+        prefsState.value = prefsState.value.copy(sessionNeedsReauth = false)
+    }
     override suspend fun saveTimerState(endEpochMs: Long, totalSec: Int, exerciseName: String) {
         timerState.value = PersistedRestTimerState(endEpochMs, totalSec, exerciseName)
     }
@@ -314,6 +357,19 @@ class FakeFitBackendClient : FitBackendClient {
     val checkinBucket = linkedMapOf<String, ByteArray>()
     val uploadedBackupPaths = mutableListOf<String>()
     var metadata: CloudBackupMetadataRemote? = null
+    var signUpRequiresEmailConfirmation: Boolean = false
+
+    override suspend fun signUp(email: String, password: String, displayName: String) =
+        RemoteResult.Success(
+            FitAuthOutcome(
+                session = if (signUpRequiresEmailConfirmation) {
+                    StoredSupabaseSession("", "", 0L, "usr-1", email, displayName)
+                } else {
+                    StoredSupabaseSession("jwt", "ref", 9999999999L, "usr-1", email, displayName)
+                },
+                requiresEmailConfirmation = signUpRequiresEmailConfirmation,
+            ),
+        )
 
     override suspend fun signIn(email: String, password: String) =
         RemoteResult.Success(StoredSupabaseSession("jwt", "ref", 9999999999L, "usr-1", email))

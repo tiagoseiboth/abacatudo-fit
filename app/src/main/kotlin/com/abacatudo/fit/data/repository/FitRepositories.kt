@@ -603,6 +603,19 @@ class SocialCheckinRepository(
         }
     }
 
+    suspend fun signUp(email: String, password: String, displayName: String): RemoteResult<com.abacatudo.fit.data.remote.FitAuthOutcome> {
+        val prevUid = preferencesStore.getSession()?.userId
+        val res = backendClient.signUp(email, password, displayName)
+        if (res is RemoteResult.Success && !res.data.requiresEmailConfirmation) {
+            if (prevUid != null && prevUid != res.data.session.userId) {
+                socialSyncDao.clearAllGroups()
+            }
+            preferencesStore.saveSession(res.data.session)
+            refreshGroups()
+        }
+        return res
+    }
+
     suspend fun signIn(email: String, password: String): RemoteResult<StoredSupabaseSession> {
         val prevUid = preferencesStore.getSession()?.userId
         val res = backendClient.signIn(email, password)
@@ -616,10 +629,22 @@ class SocialCheckinRepository(
         return res
     }
 
-    suspend fun signOut() {
+    suspend fun switchAccountSignOut(
+        clearLocalData: Boolean = false,
+        onClearLocalData: suspend () -> Unit = {},
+    ) {
         runCatching { backendClient.signOut() }
         socialSyncDao.clearAllGroups()
+        if (clearLocalData) {
+            onClearLocalData()
+        } else {
+            preferencesStore.resetCloudBackupTracking(resetRevision = false)
+        }
         preferencesStore.clearSession()
+    }
+
+    suspend fun signOut() {
+        switchAccountSignOut(clearLocalData = false)
     }
 
     suspend fun refreshGroups(): RemoteResult<List<AbacatudoGroup>> {
