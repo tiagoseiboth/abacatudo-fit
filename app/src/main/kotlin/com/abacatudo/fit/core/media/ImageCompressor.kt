@@ -52,6 +52,19 @@ class ImageCompressor {
         tooLargeMessage = "A foto ultrapassou 500 KB mesmo após compressão máxima.",
     )
 
+    suspend fun compressAvatarFromUri(
+        context: Context,
+        uri: Uri,
+        maxDimensionPx: Int = 512,
+        maxBytes: Int = 204_800,
+    ): ImageCompressionResult = compressFromUriInternal(
+        context = context,
+        uri = uri,
+        maxDimensionPx = maxDimensionPx,
+        maxBytes = maxBytes,
+        tooLargeMessage = "A foto ultrapassou 200 KB mesmo após compressão.",
+    )
+
     private suspend fun compressFromUriInternal(
         context: Context,
         uri: Uri,
@@ -193,7 +206,7 @@ class ImageCompressor {
             encode: (width: Int, height: Int, quality: Int) -> ByteArray,
         ): Triple<ByteArray, Int, Int>? {
             if (initialWidth <= 0 || initialHeight <= 0 || maxBytes <= 0) return null
-            val dimensionSteps = listOf(maxDimensionPx, 1080, 840, 640)
+            val dimensionSteps = listOf(maxDimensionPx, 1080, 840, 640, 480, 320)
                 .filter { it in 1..maxDimensionPx }
                 .distinct()
             val qualities = listOf(88, 80, 72, 62, 52, 42)

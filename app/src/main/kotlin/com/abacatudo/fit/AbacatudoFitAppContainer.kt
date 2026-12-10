@@ -13,9 +13,12 @@ import com.abacatudo.fit.data.local.FitSettingsDataStore
 import com.abacatudo.fit.data.local.LocalMediaStore
 import com.abacatudo.fit.data.remote.AppUpdateClient
 import com.abacatudo.fit.data.remote.SupabaseFitClient
+import com.abacatudo.fit.data.remote.SupabaseRealtimeClient
+import com.abacatudo.fit.data.remote.SupabaseSocialHubClient
 import com.abacatudo.fit.data.repository.BodyRepository
 import com.abacatudo.fit.data.repository.ExerciseRepository
 import com.abacatudo.fit.data.repository.SocialCheckinRepository
+import com.abacatudo.fit.data.repository.SocialHubRepository
 import com.abacatudo.fit.data.repository.WorkoutRepository
 import com.abacatudo.fit.data.transfer.CloudBackupCoordinator
 import com.abacatudo.fit.data.transfer.ZipBackupManager
@@ -37,12 +40,30 @@ class AbacatudoFitAppContainer(context: Context) {
         serviceBridge = RestTimerService.createBridge(appContext),
     )
 
+    val supabaseRealtimeClient = SupabaseRealtimeClient()
+
     val supabaseClient = SupabaseFitClient(
         configProvider = settingsDataStore::getRuntimeConfig,
         sessionProvider = settingsDataStore::getSession,
-        onSessionUpdated = settingsDataStore::saveSession,
+        onSessionUpdated = {
+            settingsDataStore.saveSession(it)
+            supabaseRealtimeClient.updateAccessToken(it.accessToken)
+        },
         onSessionExpired = { settingsDataStore.setSessionNeedsReauth(true) },
         isOnline = connectivityObserver::isOnline,
+    )
+
+    val socialHubClient = SupabaseSocialHubClient(transport = supabaseClient)
+
+    val socialHubRepository = SocialHubRepository(
+        backend = socialHubClient,
+        preferencesStore = settingsDataStore,
+        socialSyncDao = database.socialSyncDao(),
+        mediaStore = mediaStore,
+        cacheRootDir = File(appContext.filesDir, "social_cache"),
+        avatarCacheDir = File(appContext.cacheDir, "social_avatars"),
+        checkinPhotoCacheDir = File(appContext.cacheDir, "social_checkin_photos"),
+        networkStatus = connectivityObserver,
     )
 
     val exerciseRepository = ExerciseRepository(

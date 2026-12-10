@@ -117,6 +117,7 @@ class FinishCheckinViewModel(
     workoutRepository: WorkoutRepository,
     private val socialRepo: SocialCheckinRepository,
     private val cloudBackupCoordinator: CloudBackupCoordinator,
+    private val onCheckinPublished: suspend () -> Unit = {},
 ) : ViewModel() {
 
     private val isSubmitting = MutableStateFlow(false)
@@ -194,6 +195,7 @@ class FinishCheckinViewModel(
                     onDone()
                 }
                 is CheckinSubmitResult.Published -> {
+                    onCheckinPublished()
                     feedback.value = if (result.usedLegacyFallback) {
                         "Check-in publicado (aplique a nova migration para exibir lista de exercícios)."
                     } else {

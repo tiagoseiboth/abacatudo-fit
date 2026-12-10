@@ -474,8 +474,8 @@ class SupabaseFitClient(
         return executeAuthenticatedGetBytes("/storage/v1/object/fit-user-backups/$clean")
     }
 
-    private suspend fun executeAuthenticatedGet(path: String): RemoteResult<String> =
-        executeAuthenticatedWithRefresh { config, token ->
+    internal suspend fun authenticatedGetRaw(path: String): RawHttpResponse =
+        executeAuthenticatedRaw { config, token ->
             Request.Builder()
                 .url("${config.url}$path")
                 .get()
@@ -485,8 +485,8 @@ class SupabaseFitClient(
                 .build()
         }
 
-    private suspend fun executeAuthenticatedPost(path: String, bodyJson: String): RemoteResult<String> =
-        executeAuthenticatedWithRefresh { config, token ->
+    internal suspend fun authenticatedPostRaw(path: String, bodyJson: String): RawHttpResponse =
+        executeAuthenticatedRaw { config, token ->
             Request.Builder()
                 .url("${config.url}$path")
                 .post(bodyJson.toRequestBody(JSON_MEDIA_TYPE))
@@ -496,6 +496,34 @@ class SupabaseFitClient(
                 .header("Accept", "application/json")
                 .build()
         }
+
+    internal suspend fun authenticatedDeleteRaw(path: String): RawHttpResponse =
+        executeAuthenticatedRaw { config, token ->
+            Request.Builder()
+                .url("${config.url}$path")
+                .delete()
+                .header("apikey", config.anonKey)
+                .header("Authorization", "Bearer $token")
+                .header("Accept", "application/json")
+                .build()
+        }
+
+    internal suspend fun authenticatedBinary(
+        method: String,
+        path: String,
+        bytes: ByteArray,
+        contentType: String,
+        extraHeaders: Map<String, String> = emptyMap(),
+    ): RemoteResult<String> = executeAuthenticatedBinary(method, path, bytes, contentType, extraHeaders)
+
+    internal suspend fun authenticatedGetBytes(path: String): RemoteResult<ByteArray> =
+        executeAuthenticatedGetBytes(path)
+
+    private suspend fun executeAuthenticatedGet(path: String): RemoteResult<String> =
+        authenticatedGetRaw(path).toResult()
+
+    private suspend fun executeAuthenticatedPost(path: String, bodyJson: String): RemoteResult<String> =
+        authenticatedPostRaw(path, bodyJson).toResult()
 
     private suspend fun executeAuthenticatedBinary(
         method: String,
@@ -548,23 +576,25 @@ class SupabaseFitClient(
 
     private suspend fun executeAuthenticatedWithRefresh(
         buildRequest: (SupabaseRuntimeConfig, String) -> Request,
-    ): RemoteResult<String> {
-        val config = validateConfig() ?: return notConfiguredError()
-        val session = sessionProvider() ?: return unauthorizedError()
-        if (!isOnline()) return offlineError()
+    ): RemoteResult<String> = executeAuthenticatedRaw(buildRequest).toResult()
+
+    private suspend fun executeAuthenticatedRaw(
+        buildRequest: (SupabaseRuntimeConfig, String) -> Request,
+    ): RawHttpResponse {
+        val config = validateConfig() ?: return RawHttpResponse(0, "", notConfiguredError())
+        val session = sessionProvider() ?: return RawHttpResponse(0, "", unauthorizedError())
+        if (!isOnline()) return RawHttpResponse(0, "", offlineError())
 
         val first = withContext(Dispatchers.IO) { executeRaw(buildRequest(config, session.accessToken)) }
-        if (first.error != null) return first.error
-        if (first.httpCode != 401) return first.toResult()
+        if (first.error != null || first.httpCode != 401) return first
 
-        val refreshed = refreshSession(config, session.accessToken) ?: return unauthorizedError()
+        val refreshed = refreshSession(config, session.accessToken) ?: return RawHttpResponse(401, first.body, unauthorizedError())
         val retry = withContext(Dispatchers.IO) { executeRaw(buildRequest(config, refreshed.accessToken)) }
-        if (retry.error != null) return retry.error
-        if (retry.httpCode == 401) {
+        if (retry.error == null && retry.httpCode == 401) {
             onSessionExpired()
-            return unauthorizedError()
+            return RawHttpResponse(401, retry.body, unauthorizedError())
         }
-        return retry.toResult()
+        return retry
     }
 
     private suspend fun refreshSession(
@@ -681,7 +711,7 @@ class SupabaseFitClient(
     private fun offlineError() = RemoteResult.Error(RemoteErrorKind.OFFLINE, "Sem internet no momento.")
     private fun parseError() = RemoteResult.Error(RemoteErrorKind.PARSE_ERROR, "Resposta inesperada do servidor.")
 
-    private data class RawHttpResponse(val httpCode: Int, val body: String, val error: RemoteResult.Error?)
+    internal data class RawHttpResponse(val httpCode: Int, val body: String, val error: RemoteResult.Error?)
 
     private fun RawHttpResponse.toResult(): RemoteResult<String> {
         if (error != null) return error

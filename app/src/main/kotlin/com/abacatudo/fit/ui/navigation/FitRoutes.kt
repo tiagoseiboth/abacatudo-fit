@@ -6,8 +6,10 @@ import androidx.compose.material.icons.automirrored.outlined.ShowChart
 import androidx.compose.material.icons.automirrored.rounded.ListAlt
 import androidx.compose.material.icons.automirrored.rounded.ShowChart
 import androidx.compose.material.icons.outlined.FitnessCenter
+import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.rounded.FitnessCenter
+import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.ui.graphics.vector.ImageVector
 
@@ -35,6 +37,12 @@ enum class FitBottomTab(
         icon = Icons.AutoMirrored.Outlined.ShowChart,
         selectedIcon = Icons.AutoMirrored.Rounded.ShowChart,
     ),
+    AMIGOS(
+        route = "tab_amigos",
+        label = "Amigos",
+        icon = Icons.Outlined.Groups,
+        selectedIcon = Icons.Rounded.Groups,
+    ),
     PERFIL(
         route = "tab_perfil",
         label = "Perfil",
@@ -61,4 +69,7 @@ object FitRoutes {
     fun sessionDetail(sessionId: String): String = "session_detail/$sessionId"
 
     const val BACKUP_SETTINGS = "backup_settings"
+
+    const val GROUP_DETAIL = "group_detail/{groupId}"
+    fun groupDetail(groupId: String): String = "group_detail/$groupId"
 }

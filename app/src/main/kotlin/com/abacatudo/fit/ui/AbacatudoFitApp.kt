@@ -26,6 +26,8 @@ import androidx.compose.material.icons.outlined.CloudDownload
 import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -39,6 +41,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -79,6 +82,10 @@ import com.abacatudo.fit.ui.screens.evolucao.SessionDetailScreen
 import com.abacatudo.fit.ui.screens.exercicios.ExerciseDetailScreen
 import com.abacatudo.fit.ui.screens.exercicios.ExerciciosScreen
 import com.abacatudo.fit.ui.screens.exercicios.ExerciciosViewModel
+import com.abacatudo.fit.ui.screens.amigos.AmigosScreen
+import com.abacatudo.fit.ui.screens.amigos.AmigosViewModel
+import com.abacatudo.fit.ui.screens.amigos.GrupoDetalheScreen
+import com.abacatudo.fit.ui.screens.amigos.GrupoDetalheViewModel
 import com.abacatudo.fit.ui.screens.perfil.BackupSettingsScreen
 import com.abacatudo.fit.ui.screens.perfil.BackupSettingsViewModel
 import com.abacatudo.fit.ui.screens.perfil.PerfilScreen
@@ -89,6 +96,8 @@ import com.abacatudo.fit.ui.screens.treinar.TreinarScreen
 import com.abacatudo.fit.ui.screens.treinar.TreinarViewModel
 import com.abacatudo.fit.ui.theme.AbacatudoFitTheme
 import com.abacatudo.fit.ui.theme.LocalAbacatudoFitColors
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
@@ -122,12 +131,14 @@ fun AbacatudoFitApp(
     val timerState by container.restTimerController.state.collectAsStateWithLifecycle()
     val cloudBackupState by container.cloudBackupCoordinator.uiState.collectAsStateWithLifecycle()
     val sessions by container.workoutRepository.sessionsFlow.collectAsStateWithLifecycle(initialValue = emptyList())
+    val unreadSocialBadge by container.socialHubRepository.observeUnreadBadgeCount()
+        .collectAsStateWithLifecycle(initialValue = 0)
     val activeSession = sessions.firstOrNull { it.finishedAtEpochMs == null }
     val scope = rememberCoroutineScope()
 
     AbacatudoFitTheme(themeMode = prefs.themeMode) {
         Box(modifier = Modifier.fillMaxSize()) {
-            when (authGate) {
+            when (val gate = authGate) {
                 AuthGateState.Loading -> {
                     Box(
                         modifier = Modifier
@@ -160,11 +171,35 @@ fun AbacatudoFitApp(
                 }
 
                 is AuthGateState.Authenticated -> {
+                    val authenticatedSession = gate.session
                     val navController = rememberNavController()
                     val navEntry by navController.currentBackStackEntryAsState()
                     val currentRoute = navEntry?.destination?.route
                     val isBottomTab = FitBottomTab.entries.any { it.route == currentRoute }
                     val extras = LocalAbacatudoFitColors.current
+
+                    DisposableEffect(authenticatedSession.userId) {
+                        onDispose {
+                            container.supabaseRealtimeClient.disconnect()
+                        }
+                    }
+
+                    LaunchedEffect(authenticatedSession.userId) {
+                        container.socialHubRepository.ensureLoadedForCurrentUser()
+                        if (authenticatedSession.accessToken.isNotBlank()) {
+                            val config = container.settingsDataStore.getRuntimeConfig()
+                            container.supabaseRealtimeClient.connect(config, authenticatedSession.accessToken)
+                        }
+                        launch { container.socialHubRepository.refreshAll() }
+                        var debounceJob: Job? = null
+                        container.supabaseRealtimeClient.events.collect {
+                            debounceJob?.cancel()
+                            debounceJob = launch {
+                                delay(600L)
+                                container.socialHubRepository.refreshAll()
+                            }
+                        }
+                    }
 
                     LaunchedEffect(pendingLaunchAction) {
                         val action = pendingLaunchAction ?: return@LaunchedEffect
@@ -311,16 +346,35 @@ fun AbacatudoFitApp(
                                                     }
                                                 },
                                                 icon = {
-                                                    Icon(
-                                                        imageVector = if (selected) tab.selectedIcon else tab.icon,
-                                                        contentDescription = tab.label,
-                                                    )
+                                                    if (tab == FitBottomTab.AMIGOS && unreadSocialBadge > 0) {
+                                                        BadgedBox(
+                                                            badge = {
+                                                                Badge {
+                                                                    Text(
+                                                                        if (unreadSocialBadge > 99) "99+" else unreadSocialBadge.toString(),
+                                                                    )
+                                                                }
+                                                            },
+                                                        ) {
+                                                            Icon(
+                                                                imageVector = if (selected) tab.selectedIcon else tab.icon,
+                                                                contentDescription = tab.label,
+                                                            )
+                                                        }
+                                                    } else {
+                                                        Icon(
+                                                            imageVector = if (selected) tab.selectedIcon else tab.icon,
+                                                            contentDescription = tab.label,
+                                                        )
+                                                    }
                                                 },
                                                 label = {
                                                     Text(
                                                         text = tab.label,
                                                         fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                                                         maxLines = 1,
+                                                        softWrap = false,
+                                                        overflow = TextOverflow.Ellipsis,
                                                     )
                                                 },
                                                 colors = NavigationBarItemDefaults.colors(
@@ -396,6 +450,44 @@ fun AbacatudoFitApp(
                                         onOpenSessionDetail = { sid -> navController.navigate(FitRoutes.sessionDetail(sid)) },
                                         onOpenExerciseDetail = { eid -> navController.navigate(FitRoutes.exerciseDetail(eid)) },
                                         onPostSessionCheckin = { sid -> navController.navigate(FitRoutes.finishCheckin(sid)) },
+                                    )
+                                }
+
+                                composable(FitBottomTab.AMIGOS.route) {
+                                    val vm: AmigosViewModel = viewModel(
+                                        factory = singleFactory {
+                                            AmigosViewModel(
+                                                socialHubRepository = container.socialHubRepository,
+                                                realtimeClient = container.supabaseRealtimeClient,
+                                            )
+                                        },
+                                    )
+                                    AmigosScreen(
+                                        viewModel = vm,
+                                        imageCompressor = container.imageCompressor,
+                                        onOpenGroup = { gid -> navController.navigate(FitRoutes.groupDetail(gid)) },
+                                    )
+                                }
+
+                                composable(
+                                    route = FitRoutes.GROUP_DETAIL,
+                                    arguments = listOf(navArgument("groupId") { type = NavType.StringType }),
+                                ) { backStack ->
+                                    val gid = backStack.arguments?.getString("groupId").orEmpty()
+                                    val vm: GrupoDetalheViewModel = viewModel(
+                                        key = "grp_$gid",
+                                        factory = singleFactory {
+                                            GrupoDetalheViewModel(
+                                                groupId = gid,
+                                                socialHubRepository = container.socialHubRepository,
+                                                realtimeClient = container.supabaseRealtimeClient,
+                                            )
+                                        },
+                                    )
+                                    GrupoDetalheScreen(
+                                        viewModel = vm,
+                                        imageCompressor = container.imageCompressor,
+                                        onBack = { navController.popBackStack() },
                                     )
                                 }
 
@@ -490,6 +582,7 @@ fun AbacatudoFitApp(
                                                 container.workoutRepository,
                                                 container.socialCheckinRepository,
                                                 container.cloudBackupCoordinator,
+                                                onCheckinPublished = { container.socialHubRepository.refreshAll() },
                                             )
                                         },
                                     )

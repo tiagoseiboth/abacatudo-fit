@@ -1,18 +1,17 @@
 {
-  "versionCode": 4,
-  "versionName": "1.1.0",
-  "tag": "v1.1.0",
-  "publishedAt": "2026-12-10T17:44:20Z",
-  "apkUrl": "https://github.com/tiagoseiboth/abacatudo-fit/releases/download/v1.1.0/abacatudo-fit-v1.1.0.apk",
-  "apkSizeBytes": 15509238,
-  "apkSha256": "5f43dfc4128a22b0b051a2bf7d9fe0c60c41f7175791a0a7284d14d19e0fc88f",
-  "releaseUrl": "https://github.com/tiagoseiboth/abacatudo-fit/releases/tag/v1.1.0",
+  "versionCode": 5,
+  "versionName": "1.2.0",
+  "tag": "v1.2.0",
+  "publishedAt": "2026-12-10T18:13:26Z",
+  "apkUrl": "https://github.com/tiagoseiboth/abacatudo-fit/releases/download/v1.2.0/abacatudo-fit-v1.2.0.apk",
+  "apkSizeBytes": 16033530,
+  "apkSha256": "df1d8a425c47685b994b48d9353b5ecd9e48bc73c551ea6f0e02dc38a58a551e",
+  "releaseUrl": "https://github.com/tiagoseiboth/abacatudo-fit/releases/tag/v1.2.0",
   "changelog": [
-    "Backup na nuvem permanente por Wi-Fi e em segundo plano (WorkManager) para treinos, check-ins, evolução corporal e vídeos até 25 MB.",
-    "Backup local (.zip) opcional e selecionável por categoria para economizar espaço no aparelho.",
-    "Recuperação de senha e reenvio de confirmação de e-mail na tela de login.",
-    "Sugestão inteligente de progressão de carga e calculadora de anilhas por lado durante o treino.",
-    "Calendário mensal de consistência, ofensiva e meta semanal configurável na aba Evolução e no Perfil.",
-    "Atalhos de inicialização rápida no ícone do app e widget para a tela inicial do Android."
+    "Nova aba Amigos compartilhada com o Abacatudo Receitas e os mesmos grupos privados já existentes.",
+    "Feed de Treinos entre grupos com modalidade, selo de cardio, duração, foto em tela cheia e detalhamento completo de exercícios/séries.",
+    "Acompanhamento nutricional dos amigos que usam o Abacatudo Receitas (calorias, proteínas, água, aderência e refeições detalhadas).",
+    "Tela completa de Grupos com Feed, Cutucar amigos, Desafios, Ranking (Treino/Dieta), Chamar GymBro e gerenciamento de participantes.",
+    "Sincronização ao vivo via Supabase Realtime, indicador de pendências na barra inferior e cache local offline."
   ]
 }

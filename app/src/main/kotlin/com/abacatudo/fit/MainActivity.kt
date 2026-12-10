@@ -44,9 +44,17 @@ class MainActivity : ComponentActivity() {
                     container.appUpdateManager.checkOnAppOpen()
                     lifecycleScope.launch {
                         container.supabaseClient.refreshSessionIfNeeded()
+                        val session = container.settingsDataStore.getSession()
+                        if (session != null && session.accessToken.isNotBlank()) {
+                            val config = container.settingsDataStore.getRuntimeConfig()
+                            container.supabaseRealtimeClient.connect(config, session.accessToken)
+                            container.socialHubRepository.refreshAll()
+                        }
                         container.socialCheckinRepository.flushPendingCheckins()
                         container.cloudBackupCoordinator.triggerAutoBackupOnAppOpen()
                     }
+                } else if (event == Lifecycle.Event.ON_STOP) {
+                    container.supabaseRealtimeClient.disconnect()
                 }
             },
         )

@@ -554,6 +554,23 @@ fun formatIsoDateBr(isoDate: String): String {
     }.getOrDefault(isoDate)
 }
 
+fun formatShortDateBr(isoDate: String): String {
+    return runCatching {
+        LocalDate.parse(isoDate.take(10)).format(DateTimeFormatter.ofPattern("dd/MM"))
+    }.getOrDefault(isoDate.take(5))
+}
+
+fun formatRelativeEpochPtBr(epochMs: Long, nowMs: Long = System.currentTimeMillis()): String {
+    if (epochMs <= 0L) return ""
+    val diffSec = ((nowMs - epochMs).coerceAtLeast(0L)) / 1000L
+    return when {
+        diffSec < 60L -> "agora"
+        diffSec < 3600L -> "há ${diffSec / 60L} min"
+        diffSec < 86_400L -> "há ${diffSec / 3600L} h"
+        else -> "há ${diffSec / 86_400L} d"
+    }
+}
+
 fun formatDecimalPtBr(value: Double): String {
     val rounded = kotlin.math.round(value * 10.0) / 10.0
     return if (kotlin.math.abs(rounded - rounded.toInt()) < 0.05) {
