@@ -647,6 +647,12 @@ class SocialCheckinRepository(
         switchAccountSignOut(clearLocalData = false)
     }
 
+    suspend fun sendPasswordRecovery(email: String): RemoteResult<Unit> =
+        backendClient.sendPasswordRecovery(email)
+
+    suspend fun resendSignupConfirmation(email: String): RemoteResult<Unit> =
+        backendClient.resendSignupConfirmation(email)
+
     suspend fun refreshGroups(): RemoteResult<List<AbacatudoGroup>> {
         val sess = preferencesStore.getSession()
             ?: return RemoteResult.Error(com.abacatudo.fit.data.remote.RemoteErrorKind.UNAUTHORIZED, "Não autenticado.")

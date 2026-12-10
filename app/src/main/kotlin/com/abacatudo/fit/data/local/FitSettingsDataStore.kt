@@ -43,6 +43,8 @@ data class FitPreferences(
     val backupWorkoutsEnabled: Boolean = true,
     val backupCheckinsEnabled: Boolean = true,
     val backupBodyEvolutionEnabled: Boolean = true,
+    val localZipBackupEnabled: Boolean = false,
+    val weeklyWorkoutGoal: Int = 4,
     val sessionNeedsReauth: Boolean = false,
     val localDataRevision: Long = 0L,
     val lastBackedUpRevision: Long = -1L,
@@ -78,6 +80,8 @@ interface FitPreferencesStore {
     suspend fun setBackupWorkoutsEnabled(enabled: Boolean)
     suspend fun setBackupCheckinsEnabled(enabled: Boolean)
     suspend fun setBackupBodyEvolutionEnabled(enabled: Boolean)
+    suspend fun setLocalZipBackupEnabled(enabled: Boolean)
+    suspend fun setWeeklyWorkoutGoal(daysPerWeek: Int)
     suspend fun setSessionNeedsReauth(needsReauth: Boolean)
     suspend fun resetCloudBackupTracking(resetRevision: Boolean = false)
     suspend fun bumpLocalDataRevision(): Long
@@ -100,6 +104,7 @@ interface FitPreferencesStore {
         backupWorkoutsEnabled: Boolean = true,
         backupCheckinsEnabled: Boolean = true,
         backupBodyEvolutionEnabled: Boolean = true,
+        weeklyWorkoutGoal: Int = 4,
     )
     suspend fun saveSession(session: StoredSupabaseSession)
     suspend fun clearSession()
@@ -121,6 +126,8 @@ class FitSettingsDataStore(private val context: Context) : FitPreferencesStore {
         val BACKUP_WORKOUTS = booleanPreferencesKey("backup_workouts")
         val BACKUP_CHECKINS = booleanPreferencesKey("backup_checkins")
         val BACKUP_BODY_EVOLUTION = booleanPreferencesKey("backup_body_evolution")
+        val LOCAL_ZIP_BACKUP_ENABLED = booleanPreferencesKey("local_zip_backup_enabled")
+        val WEEKLY_WORKOUT_GOAL = intPreferencesKey("weekly_workout_goal")
         val SESSION_NEEDS_REAUTH = booleanPreferencesKey("sb_session_needs_reauth")
         val LOCAL_DATA_REVISION = longPreferencesKey("local_data_revision")
         val LAST_BACKED_UP_REVISION = longPreferencesKey("last_backed_up_revision")
@@ -228,6 +235,17 @@ class FitSettingsDataStore(private val context: Context) : FitPreferencesStore {
         }
     }
 
+    override suspend fun setLocalZipBackupEnabled(enabled: Boolean) {
+        context.fitDataStore.edit { it[Keys.LOCAL_ZIP_BACKUP_ENABLED] = enabled }
+    }
+
+    override suspend fun setWeeklyWorkoutGoal(daysPerWeek: Int) {
+        context.fitDataStore.edit {
+            it[Keys.WEEKLY_WORKOUT_GOAL] = daysPerWeek.coerceIn(1, 7)
+            it[Keys.LOCAL_DATA_REVISION] = (it[Keys.LOCAL_DATA_REVISION] ?: 0L) + 1L
+        }
+    }
+
     override suspend fun setSessionNeedsReauth(needsReauth: Boolean) {
         context.fitDataStore.edit { it[Keys.SESSION_NEEDS_REAUTH] = needsReauth }
     }
@@ -282,6 +300,7 @@ class FitSettingsDataStore(private val context: Context) : FitPreferencesStore {
         backupWorkoutsEnabled: Boolean,
         backupCheckinsEnabled: Boolean,
         backupBodyEvolutionEnabled: Boolean,
+        weeklyWorkoutGoal: Int,
     ) {
         context.fitDataStore.edit {
             it[Keys.DEFAULT_REST_SEC] = defaultRestSec.coerceIn(10, 600)
@@ -295,6 +314,7 @@ class FitSettingsDataStore(private val context: Context) : FitPreferencesStore {
             it[Keys.BACKUP_WORKOUTS] = backupWorkoutsEnabled
             it[Keys.BACKUP_CHECKINS] = backupCheckinsEnabled
             it[Keys.BACKUP_BODY_EVOLUTION] = backupBodyEvolutionEnabled
+            it[Keys.WEEKLY_WORKOUT_GOAL] = weeklyWorkoutGoal.coerceIn(1, 7)
             it[Keys.LOCAL_DATA_REVISION] = (it[Keys.LOCAL_DATA_REVISION] ?: 0L) + 1L
         }
     }
@@ -347,10 +367,12 @@ class FitSettingsDataStore(private val context: Context) : FitPreferencesStore {
         restVibrationEnabled = prefs[Keys.REST_VIBRATION] ?: true,
         showRpeColumnDefault = prefs[Keys.SHOW_RPE_DEFAULT] ?: false,
         includeVideosInCloudBackup = prefs[Keys.INCLUDE_VIDEOS_BACKUP] ?: true,
-        autoBackupWifiEnabled = prefs[Keys.AUTO_BACKUP_WIFI] ?: true,
+        autoBackupWifiEnabled = true,
         backupWorkoutsEnabled = prefs[Keys.BACKUP_WORKOUTS] ?: true,
         backupCheckinsEnabled = prefs[Keys.BACKUP_CHECKINS] ?: true,
         backupBodyEvolutionEnabled = prefs[Keys.BACKUP_BODY_EVOLUTION] ?: true,
+        localZipBackupEnabled = prefs[Keys.LOCAL_ZIP_BACKUP_ENABLED] ?: false,
+        weeklyWorkoutGoal = (prefs[Keys.WEEKLY_WORKOUT_GOAL] ?: 4).coerceIn(1, 7),
         sessionNeedsReauth = prefs[Keys.SESSION_NEEDS_REAUTH] ?: false,
         localDataRevision = prefs[Keys.LOCAL_DATA_REVISION] ?: 0L,
         lastBackedUpRevision = prefs[Keys.LAST_BACKED_UP_REVISION] ?: -1L,

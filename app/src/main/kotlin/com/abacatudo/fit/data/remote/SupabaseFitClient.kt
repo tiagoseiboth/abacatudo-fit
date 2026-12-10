@@ -54,6 +54,8 @@ interface FitBackendClient {
     suspend fun signUp(email: String, password: String, displayName: String): RemoteResult<FitAuthOutcome>
     suspend fun signIn(email: String, password: String): RemoteResult<StoredSupabaseSession>
     suspend fun refreshSessionIfNeeded(minRemainingSec: Long = 600L): Boolean = true
+    suspend fun sendPasswordRecovery(email: String): RemoteResult<Unit> = RemoteResult.Success(Unit)
+    suspend fun resendSignupConfirmation(email: String): RemoteResult<Unit> = RemoteResult.Success(Unit)
     suspend fun signOut(): RemoteResult<Unit>
     suspend fun fetchMyGroups(): RemoteResult<List<AbacatudoGroup>>
     suspend fun uploadCheckinPhoto(storagePath: String, jpegBytes: ByteArray): RemoteResult<String>
@@ -236,6 +238,53 @@ class SupabaseFitClient(
             return true
         }
         return refreshSession(config, session.accessToken) != null
+    }
+
+    override suspend fun sendPasswordRecovery(email: String): RemoteResult<Unit> {
+        val config = validateConfig() ?: return notConfiguredError()
+        if (!isOnline()) return offlineError()
+
+        val payload = buildJsonObject {
+            put("email", email.trim().lowercase())
+        }.toString()
+
+        val raw = withContext(Dispatchers.IO) {
+            val req = Request.Builder()
+                .url("${config.url}/auth/v1/recover")
+                .post(payload.toRequestBody(JSON_MEDIA_TYPE))
+                .header("apikey", config.anonKey)
+                .header("Content-Type", "application/json")
+                .build()
+            executeRaw(req)
+        }
+        return when (val r = raw.toResult()) {
+            is RemoteResult.Error -> r
+            is RemoteResult.Success -> RemoteResult.Success(Unit)
+        }
+    }
+
+    override suspend fun resendSignupConfirmation(email: String): RemoteResult<Unit> {
+        val config = validateConfig() ?: return notConfiguredError()
+        if (!isOnline()) return offlineError()
+
+        val payload = buildJsonObject {
+            put("type", "signup")
+            put("email", email.trim().lowercase())
+        }.toString()
+
+        val raw = withContext(Dispatchers.IO) {
+            val req = Request.Builder()
+                .url("${config.url}/auth/v1/resend")
+                .post(payload.toRequestBody(JSON_MEDIA_TYPE))
+                .header("apikey", config.anonKey)
+                .header("Content-Type", "application/json")
+                .build()
+            executeRaw(req)
+        }
+        return when (val r = raw.toResult()) {
+            is RemoteResult.Error -> r
+            is RemoteResult.Success -> RemoteResult.Success(Unit)
+        }
     }
 
     override suspend fun signOut(): RemoteResult<Unit> {

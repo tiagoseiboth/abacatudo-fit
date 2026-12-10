@@ -1,17 +1,18 @@
 {
-  "versionCode": 3,
-  "versionName": "1.0.2",
-  "tag": "v1.0.2",
-  "publishedAt": "2026-12-10T17:17:18Z",
-  "apkUrl": "https://github.com/tiagoseiboth/abacatudo-fit/releases/download/v1.0.2/abacatudo-fit-v1.0.2.apk",
-  "apkSizeBytes": 15254258,
-  "apkSha256": "2dae4d1808d78c599d061e67e6d9e43348c623ce8be2fdd158ecd4e91d0dc275",
-  "releaseUrl": "https://github.com/tiagoseiboth/abacatudo-fit/releases/tag/v1.0.2",
+  "versionCode": 4,
+  "versionName": "1.1.0",
+  "tag": "v1.1.0",
+  "publishedAt": "2026-12-10T17:44:20Z",
+  "apkUrl": "https://github.com/tiagoseiboth/abacatudo-fit/releases/download/v1.1.0/abacatudo-fit-v1.1.0.apk",
+  "apkSizeBytes": 15509238,
+  "apkSha256": "5f43dfc4128a22b0b051a2bf7d9fe0c60c41f7175791a0a7284d14d19e0fc88f",
+  "releaseUrl": "https://github.com/tiagoseiboth/abacatudo-fit/releases/tag/v1.1.0",
   "changelog": [
-    "Login e criação de conta obrigatórios com sessão persistente neste aparelho",
-    "Desconexão explícita apenas ao optar por Trocar de conta no Perfil",
-    "Nova sub-tela de Backup e restauração dentro do Perfil",
-    "Backup automático por Wi-Fi ativado por padrão para treinos, check-ins e evolução corporal",
-    "Proteção contra sobrescrita de backup ao entrar em novo aparelho e renovação automática de token"
+    "Backup na nuvem permanente por Wi-Fi e em segundo plano (WorkManager) para treinos, check-ins, evolução corporal e vídeos até 25 MB.",
+    "Backup local (.zip) opcional e selecionável por categoria para economizar espaço no aparelho.",
+    "Recuperação de senha e reenvio de confirmação de e-mail na tela de login.",
+    "Sugestão inteligente de progressão de carga e calculadora de anilhas por lado durante o treino.",
+    "Calendário mensal de consistência, ofensiva e meta semanal configurável na aba Evolução e no Perfil.",
+    "Atalhos de inicialização rápida no ícone do app e widget para a tela inicial do Android."
   ]
 }

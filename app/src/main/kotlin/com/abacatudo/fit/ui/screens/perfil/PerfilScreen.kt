@@ -28,6 +28,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -135,6 +136,7 @@ class PerfilViewModel(
     fun setRestSound(enabled: Boolean) = viewModelScope.launch { preferencesStore.setRestSoundEnabled(enabled) }
     fun setRestVibration(enabled: Boolean) = viewModelScope.launch { preferencesStore.setRestVibrationEnabled(enabled) }
     fun setShowRpeDefault(show: Boolean) = viewModelScope.launch { preferencesStore.setShowRpeColumnDefault(show) }
+    fun setWeeklyWorkoutGoal(days: Int) = viewModelScope.launch { preferencesStore.setWeeklyWorkoutGoal(days) }
 
     fun reauthenticate(password: String) {
         val email = uiState.value.authSession?.email.orEmpty()
@@ -355,7 +357,7 @@ fun PerfilScreen(
                         FitSectionHeader(
                             icon = Icons.Outlined.CloudDone,
                             title = "Backup e restauração",
-                            subtitle = if (prefs.autoBackupWifiEnabled) "Automático no Wi-Fi ativo" else "Backup automático pausado",
+                            subtitle = "Nuvem permanente no Wi-Fi · 2º plano ativo",
                             trailing = {
                                 Icon(
                                     imageVector = Icons.Rounded.ChevronRight,
@@ -369,26 +371,25 @@ fun PerfilScreen(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            if (prefs.autoBackupWifiEnabled) {
-                                FitPillBadge(text = "Wi-Fi auto")
-                            }
-                            if (prefs.backupWorkoutsEnabled) {
+                            FitPillBadge(text = "Nuvem permanente")
+                            FitPillBadge(
+                                text = "Treinos",
+                                containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            FitPillBadge(
+                                text = "Check-in",
+                                containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            FitPillBadge(
+                                text = "Evolução corporal",
+                                containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            if (prefs.localZipBackupEnabled) {
                                 FitPillBadge(
-                                    text = "Treinos",
-                                    containerColor = MaterialTheme.colorScheme.surfaceVariant,
-                                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                            if (prefs.backupCheckinsEnabled) {
-                                FitPillBadge(
-                                    text = "Check-in",
-                                    containerColor = MaterialTheme.colorScheme.surfaceVariant,
-                                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                            if (prefs.backupBodyEvolutionEnabled) {
-                                FitPillBadge(
-                                    text = "Evolução corporal",
+                                    text = "Local (.zip)",
                                     containerColor = MaterialTheme.colorScheme.surfaceVariant,
                                     contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -406,7 +407,7 @@ fun PerfilScreen(
                             )
                         } else {
                             Text(
-                                text = "Toque para configurar treinos, check-ins, evolução corporal e exportação .zip.",
+                                text = "Seus dados são salvos automaticamente no Wi-Fi. Toque para restaurar ou gerenciar o backup local (.zip).",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -455,6 +456,24 @@ fun PerfilScreen(
                         ToggleRow("Vibração ao finalizar descanso", state.preferences.restVibrationEnabled, viewModel::setRestVibration)
                         HorizontalDivider(color = extras.cardBorderColor)
                         ToggleRow("Exibir coluna RPE/RIR por padrão", state.preferences.showRpeColumnDefault, viewModel::setShowRpeDefault)
+                        HorizontalDivider(color = extras.cardBorderColor)
+                        Text(
+                            text = "Meta semanal (dias)",
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            (1..7).forEach { days ->
+                                FilterChip(
+                                    selected = state.preferences.weeklyWorkoutGoal == days,
+                                    onClick = { viewModel.setWeeklyWorkoutGoal(days) },
+                                    shape = RoundedCornerShape(999.dp),
+                                    label = { Text("$days d") },
+                                )
+                            }
+                        }
                     }
                 }
             }

@@ -3,6 +3,7 @@ package com.abacatudo.fit
 import android.content.Context
 import com.abacatudo.fit.core.media.ImageCompressor
 import com.abacatudo.fit.core.network.ConnectivityObserver
+import com.abacatudo.fit.core.sync.CloudBackupScheduler
 import com.abacatudo.fit.core.timer.RestTimerController
 import com.abacatudo.fit.core.timer.RestTimerService
 import com.abacatudo.fit.core.update.AppUpdateManager
@@ -90,6 +91,7 @@ class AbacatudoFitAppContainer(context: Context) {
         preferencesStore = settingsDataStore,
         networkStatus = connectivityObserver,
         cacheRootDir = appContext.cacheDir,
+        onScheduleBackgroundSync = { CloudBackupScheduler.enqueuePendingWifiSync(appContext) },
     )
 
     val appUpdateClient = AppUpdateClient(isOnline = connectivityObserver::isOnline)

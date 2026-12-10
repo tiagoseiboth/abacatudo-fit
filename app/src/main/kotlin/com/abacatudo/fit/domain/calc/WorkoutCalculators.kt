@@ -1,5 +1,6 @@
 package com.abacatudo.fit.domain.calc
 
+import com.abacatudo.fit.domain.model.EffortType
 import com.abacatudo.fit.domain.model.ExerciseLastReference
 import com.abacatudo.fit.domain.model.ExercisePrSummary
 import com.abacatudo.fit.domain.model.ExerciseProgressPoint
@@ -14,12 +15,46 @@ import com.abacatudo.fit.domain.model.WorkoutBadge
 import com.abacatudo.fit.domain.model.WorkoutPhotoSource
 import com.abacatudo.fit.domain.model.WorkoutSession
 import java.text.Normalizer
+import java.time.DayOfWeek
+import java.time.Instant
+import java.time.LocalDate
+import java.time.YearMonth
+import java.time.ZoneId
+import java.time.temporal.ChronoUnit
+import java.time.temporal.TemporalAdjusters
 import java.util.Locale
+import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.roundToInt
 
+data class ProgressionSuggestion(
+    val suggestedWeightKg: Double?,
+    val suggestedReps: Int?,
+    val labelPtBr: String,
+    val reasonPtBr: String,
+)
+
+data class BarbellPlateBreakdown(
+    val targetWeightKg: Double,
+    val barWeightKg: Double,
+    val achievedWeightKg: Double,
+    val perSidePlatesKg: List<Double>,
+    val remainderKg: Double,
+)
+
+data class ConsistencySummary(
+    val trainedDaysInMonth: Map<LocalDate, Int>,
+    val syncedCheckinDaysInMonth: Set<LocalDate>,
+    val workoutsThisWeek: Int,
+    val weeklyGoal: Int,
+    val currentWeekStreak: Int,
+    val bestWeekStreak: Int,
+)
+
 object WorkoutCalculators {
+
+    val STANDARD_PLATES_KG: List<Double> = listOf(25.0, 20.0, 15.0, 10.0, 5.0, 2.5, 2.0, 1.25, 1.0)
 
     fun computeSetVolumeKg(set: SessionSet): Double {
         if (!set.isCompleted) return 0.0
@@ -294,5 +329,206 @@ object WorkoutCalculators {
     fun normalizeSearchText(input: String): String {
         val normalized = Normalizer.normalize(input.trim().lowercase(Locale.ROOT), Normalizer.Form.NFD)
         return Regex("\\p{InCombiningDiacriticalMarks}+").replace(normalized, "")
+    }
+
+    fun computeProgressionSuggestion(
+        sessions: List<WorkoutSession>,
+        exerciseId: String,
+        trackingType: TrackingType,
+        targetRepsLabel: String? = null,
+    ): ProgressionSuggestion? {
+        if (trackingType != TrackingType.WEIGHT_REPS && trackingType != TrackingType.BODYWEIGHT_REPS) {
+            return null
+        }
+
+        val sortedFinished = sessions
+            .filter { it.finishedAtEpochMs != null }
+            .sortedByDescending { it.finishedAtEpochMs ?: it.startedAtEpochMs }
+
+        var lastCompletedSets: List<SessionSet>? = null
+        for (sess in sortedFinished) {
+            val matchEx = sess.exercises.firstOrNull { it.exerciseId == exerciseId } ?: continue
+            val allCompleted = matchEx.sets.filter { it.isCompleted }
+            if (allCompleted.isEmpty()) continue
+            val working = allCompleted.filter { it.setType == SetType.WORKING }
+            lastCompletedSets = if (working.isNotEmpty()) working else allCompleted
+            break
+        }
+        val completed = lastCompletedSets ?: return null
+
+        val (lower, upper) = parseRepRange(targetRepsLabel)
+
+        if (trackingType == TrackingType.BODYWEIGHT_REPS) {
+            val maxReps = completed.mapNotNull { it.reps?.takeIf { r -> r > 0 } }.maxOrNull() ?: return null
+            val nextReps = maxReps + 1
+            return ProgressionSuggestion(
+                suggestedWeightKg = null,
+                suggestedReps = nextReps,
+                labelPtBr = "Meta: $nextReps reps",
+                reasonPtBr = "Tente +1 repetição em relação à última sessão.",
+            )
+        }
+
+        val validSets = completed.filter { (it.weightKg ?: 0.0) > 0.0 && (it.reps ?: 0) > 0 }
+        if (validSets.isEmpty()) return null
+
+        val topWeight = validSets.maxOf { it.weightKg!! }
+        val setsAtTop = validSets.filter { abs(it.weightKg!! - topWeight) < 0.05 }
+        val minReps = setsAtTop.minOf { it.reps!! }
+        val maxReps = setsAtTop.maxOf { it.reps!! }
+
+        val maxedOutEffort = setsAtTop.any { s ->
+            val v = s.effortValue ?: return@any false
+            (s.effortType == EffortType.RPE && v >= 9.5) || (s.effortType == EffortType.RIR && v <= 0.5)
+        }
+
+        if (maxedOutEffort) {
+            return ProgressionSuggestion(
+                suggestedWeightKg = topWeight,
+                suggestedReps = maxReps,
+                labelPtBr = "Meta: ${formatWeightKg(topWeight)} × $maxReps",
+                reasonPtBr = "Esforço máximo na última sessão — consolide a carga.",
+            )
+        }
+
+        if (minReps >= upper) {
+            val inc = if (topWeight >= 20.0) 2.5 else 1.0
+            val nextW = ((topWeight + inc) * 2.0).roundToInt() / 2.0
+            return ProgressionSuggestion(
+                suggestedWeightKg = nextW,
+                suggestedReps = lower,
+                labelPtBr = "Meta: ${formatWeightKg(nextW)} × $lower",
+                reasonPtBr = "Você bateu $minReps+ reps na última — suba +${formatWeightKg(inc)}.",
+            )
+        }
+
+        val nextReps = maxReps + 1
+        return ProgressionSuggestion(
+            suggestedWeightKg = topWeight,
+            suggestedReps = nextReps,
+            labelPtBr = "Meta: ${formatWeightKg(topWeight)} × $nextReps",
+            reasonPtBr = "Tente +1 rep mantendo ${formatWeightKg(topWeight)}.",
+        )
+    }
+
+    private fun parseRepRange(targetRepsLabel: String?): Pair<Int, Int> {
+        val raw = targetRepsLabel?.trim().orEmpty()
+        if (raw.isNotEmpty()) {
+            val rangeMatch = Regex("(\\d+)\\s*[-–a]\\s*(\\d+)").find(raw)
+            if (rangeMatch != null) {
+                val a = rangeMatch.groupValues[1].toIntOrNull()
+                val b = rangeMatch.groupValues[2].toIntOrNull()
+                if (a != null && b != null && a > 0 && b >= a) {
+                    return a to b
+                }
+            }
+            val singleMatch = Regex("(\\d+)").find(raw)
+            if (singleMatch != null) {
+                val n = singleMatch.groupValues[1].toIntOrNull()
+                if (n != null && n > 0) {
+                    return (n - 2).coerceAtLeast(1) to n
+                }
+            }
+        }
+        return 8 to 10
+    }
+
+    fun computeBarbellPlates(
+        targetWeightKg: Double,
+        barWeightKg: Double = 20.0,
+        availablePlatesKg: List<Double> = STANDARD_PLATES_KG,
+    ): BarbellPlateBreakdown {
+        val safeBar = barWeightKg.coerceAtLeast(0.0)
+        val safeTarget = targetWeightKg.coerceAtLeast(0.0)
+        if (safeTarget <= safeBar + 1e-4) {
+            return BarbellPlateBreakdown(
+                targetWeightKg = safeTarget,
+                barWeightKg = safeBar,
+                achievedWeightKg = (safeBar * 100.0).roundToInt() / 100.0,
+                perSidePlatesKg = emptyList(),
+                remainderKg = 0.0,
+            )
+        }
+        val sortedPlates = availablePlatesKg.filter { it > 0.0 }.distinct().sortedDescending()
+        var remainingPerSide = (safeTarget - safeBar) / 2.0
+        val chosen = mutableListOf<Double>()
+        for (plate in sortedPlates) {
+            while (remainingPerSide + 1e-4 >= plate && chosen.size < 24) {
+                chosen += plate
+                remainingPerSide -= plate
+            }
+        }
+        val achieved = ((safeBar + chosen.sum() * 2.0) * 100.0).roundToInt() / 100.0
+        val rem = ((safeTarget - achieved).coerceAtLeast(0.0) * 100.0).roundToInt() / 100.0
+        return BarbellPlateBreakdown(
+            targetWeightKg = safeTarget,
+            barWeightKg = safeBar,
+            achievedWeightKg = achieved,
+            perSidePlatesKg = chosen,
+            remainderKg = rem,
+        )
+    }
+
+    fun computeConsistencySummary(
+        sessions: List<WorkoutSession>,
+        month: YearMonth,
+        weeklyGoal: Int,
+        today: LocalDate = LocalDate.now(),
+        zoneId: ZoneId = ZoneId.systemDefault(),
+    ): ConsistencySummary {
+        val safeGoal = weeklyGoal.coerceIn(1, 7)
+        val finished = sessions.filter { it.finishedAtEpochMs != null }
+
+        val trainedInMonth = mutableMapOf<LocalDate, Int>()
+        val syncedCheckinsInMonth = mutableSetOf<LocalDate>()
+        val distinctDaysAllTime = mutableSetOf<LocalDate>()
+
+        for (sess in finished) {
+            val ms = sess.finishedAtEpochMs ?: continue
+            val date = Instant.ofEpochMilli(ms).atZone(zoneId).toLocalDate()
+            distinctDaysAllTime += date
+            if (YearMonth.from(date) == month) {
+                trainedInMonth[date] = (trainedInMonth[date] ?: 0) + 1
+                if (!sess.linkedCheckinId.isNullOrBlank()) {
+                    syncedCheckinsInMonth += date
+                }
+            }
+        }
+
+        val byWeek = distinctDaysAllTime.groupBy { d ->
+            d.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+        }
+        val thisMonday = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+        val workoutsThisWeek = byWeek[thisMonday]?.size ?: 0
+
+        var cursor = if (workoutsThisWeek >= safeGoal) thisMonday else thisMonday.minusWeeks(1)
+        var currentStreak = 0
+        while ((byWeek[cursor]?.size ?: 0) >= safeGoal) {
+            currentStreak += 1
+            cursor = cursor.minusWeeks(1)
+        }
+
+        val goalMetWeeks = byWeek.filterValues { it.size >= safeGoal }.keys.sorted()
+        var bestStreak = 0
+        var run = 0
+        var prevWeek: LocalDate? = null
+        for (week in goalMetWeeks) {
+            run = if (prevWeek != null && ChronoUnit.WEEKS.between(prevWeek, week) == 1L) {
+                run + 1
+            } else {
+                1
+            }
+            if (run > bestStreak) bestStreak = run
+            prevWeek = week
+        }
+
+        return ConsistencySummary(
+            trainedDaysInMonth = trainedInMonth,
+            syncedCheckinDaysInMonth = syncedCheckinsInMonth,
+            workoutsThisWeek = workoutsThisWeek,
+            weeklyGoal = safeGoal,
+            currentWeekStreak = currentStreak,
+            bestWeekStreak = bestStreak,
+        )
     }
 }

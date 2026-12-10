@@ -4,8 +4,10 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,16 +26,20 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.ShowChart
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.AddAPhoto
 import androidx.compose.material.icons.outlined.CameraAlt
 import androidx.compose.material.icons.outlined.CloudUpload
 import androidx.compose.material.icons.outlined.Compare
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.EditCalendar
 import androidx.compose.material.icons.outlined.EmojiEvents
 import androidx.compose.material.icons.outlined.MonitorWeight
 import androidx.compose.material.icons.rounded.ChevronRight
@@ -45,12 +51,14 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -69,6 +77,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
@@ -76,10 +85,13 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import com.abacatudo.fit.core.media.ImageCompressionResult
 import com.abacatudo.fit.core.media.ImageCompressor
+import com.abacatudo.fit.data.local.FitPreferences
+import com.abacatudo.fit.data.local.FitPreferencesStore
 import com.abacatudo.fit.data.local.LocalMediaStore
 import com.abacatudo.fit.data.repository.BodyRepository
 import com.abacatudo.fit.data.repository.SocialCheckinRepository
 import com.abacatudo.fit.data.repository.WorkoutRepository
+import com.abacatudo.fit.domain.calc.ConsistencySummary
 import com.abacatudo.fit.domain.calc.WorkoutCalculators
 import com.abacatudo.fit.domain.model.BodyMeasurement
 import com.abacatudo.fit.domain.model.BodyPoseTag
@@ -100,12 +112,17 @@ import com.abacatudo.fit.ui.components.createCameraTempUri
 import com.abacatudo.fit.ui.components.formatDecimalPtBr
 import com.abacatudo.fit.ui.components.formatEpochDateTimeBr
 import com.abacatudo.fit.ui.components.formatIsoDateBr
+import com.abacatudo.fit.ui.theme.LocalAbacatudoFitColors
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.time.LocalDate
+import java.time.YearMonth
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 import java.util.UUID
 
 data class EvolucaoUiState(
@@ -114,6 +131,7 @@ data class EvolucaoUiState(
     val measurements: List<BodyMeasurement> = emptyList(),
     val progressPhotos: List<ProgressPhoto> = emptyList(),
     val pendingCheckins: List<PendingCheckinUpload> = emptyList(),
+    val weeklyGoal: Int = 4,
 )
 
 class EvolucaoViewModel(
@@ -121,6 +139,7 @@ class EvolucaoViewModel(
     private val bodyRepository: BodyRepository,
     private val socialRepo: SocialCheckinRepository,
     private val onBodyDataChanged: suspend () -> Unit = {},
+    private val preferencesStore: FitPreferencesStore? = null,
 ) : ViewModel() {
 
     val uiState: StateFlow<EvolucaoUiState> = combine(
@@ -128,7 +147,8 @@ class EvolucaoViewModel(
         bodyRepository.measurementsFlow,
         bodyRepository.progressPhotosFlow,
         socialRepo.pendingCheckinsFlow,
-    ) { sessions, measurements, photos, pending ->
+        preferencesStore?.preferencesFlow ?: flowOf(FitPreferences()),
+    ) { sessions, measurements, photos, pending, prefs ->
         val finished = sessions.filter { it.finishedAtEpochMs != null }
         val prs = WorkoutCalculators.computeExercisePrs(finished).values
             .sortedByDescending { it.maxWeightKg ?: it.bestSetVolumeKg ?: it.maxReps?.toDouble() ?: 0.0 }
@@ -138,8 +158,15 @@ class EvolucaoViewModel(
             measurements = measurements,
             progressPhotos = photos,
             pendingCheckins = pending.filter { it.syncStatus != CheckinSyncStatus.SYNCED },
+            weeklyGoal = prefs.weeklyWorkoutGoal,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), EvolucaoUiState())
+
+    fun setWeeklyWorkoutGoal(days: Int) {
+        viewModelScope.launch {
+            preferencesStore?.setWeeklyWorkoutGoal(days)
+        }
+    }
 
     fun saveMeasurement(
         weightKg: Double?,
@@ -220,6 +247,8 @@ fun EvolucaoScreen(
     var compareSelection by remember { mutableStateOf<List<ProgressPhoto>>(emptyList()) }
     var showCompareDialog by remember { mutableStateOf(false) }
     var deleteSessionTarget by remember { mutableStateOf<WorkoutSession?>(null) }
+    var calendarMonth by remember { mutableStateOf(YearMonth.now()) }
+    var showGoalDialog by remember { mutableStateOf(false) }
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -260,6 +289,28 @@ fun EvolucaoScreen(
                     contentPadding = PaddingValues(16.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
+                    item(key = "consistency_calendar") {
+                        val consistencySummary = remember(state.finishedSessions, calendarMonth, state.weeklyGoal) {
+                            WorkoutCalculators.computeConsistencySummary(
+                                sessions = state.finishedSessions,
+                                month = calendarMonth,
+                                weeklyGoal = state.weeklyGoal,
+                            )
+                        }
+                        MonthlyConsistencyCard(
+                            month = calendarMonth,
+                            summary = consistencySummary,
+                            onPrevMonth = { calendarMonth = calendarMonth.minusMonths(1) },
+                            onNextMonth = {
+                                if (calendarMonth < YearMonth.now()) {
+                                    calendarMonth = calendarMonth.plusMonths(1)
+                                }
+                            },
+                            canGoNext = calendarMonth < YearMonth.now(),
+                            onEditWeeklyGoal = { showGoalDialog = true },
+                        )
+                    }
+
                     if (state.pendingCheckins.isNotEmpty()) {
                         item {
                             FitCard(
@@ -798,6 +849,43 @@ fun EvolucaoScreen(
             dismissButton = { TextButton(onClick = { deleteSessionTarget = null }) { Text("Cancelar") } },
         )
     }
+
+    if (showGoalDialog) {
+        AlertDialog(
+            onDismissRequest = { showGoalDialog = false },
+            shape = RoundedCornerShape(24.dp),
+            icon = { Icon(Icons.Outlined.EditCalendar, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
+            title = { Text("Meta semanal de treinos") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        "Quantos dias por semana você quer treinar? Usamos isso para calcular sua ofensiva semanal e a barra de progresso.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        (1..7).forEach { days ->
+                            FilterChip(
+                                selected = state.weeklyGoal == days,
+                                onClick = {
+                                    viewModel.setWeeklyWorkoutGoal(days)
+                                    showGoalDialog = false
+                                },
+                                shape = RoundedCornerShape(999.dp),
+                                label = { Text("$days d") },
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showGoalDialog = false }) { Text("Fechar") }
+            },
+        )
+    }
 }
 
 @Composable
@@ -1057,6 +1145,276 @@ fun SessionDetailScreen(
                             }
                         }
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MonthlyConsistencyCard(
+    month: YearMonth,
+    summary: ConsistencySummary,
+    onPrevMonth: () -> Unit,
+    onNextMonth: () -> Unit,
+    canGoNext: Boolean,
+    onEditWeeklyGoal: () -> Unit,
+) {
+    val extras = LocalAbacatudoFitColors.current
+    val today = remember { LocalDate.now() }
+    val localePtBr = remember { Locale.forLanguageTag("pt-BR") }
+    val monthTitle = remember(month) {
+        month.atDay(1)
+            .format(DateTimeFormatter.ofPattern("MMMM yyyy", localePtBr))
+            .replaceFirstChar { if (it.isLowerCase()) it.titlecase(localePtBr) else it.toString() }
+    }
+
+    FitCard {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    "Consistência",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                )
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .clickable(onClick = onEditWeeklyGoal),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Icon(
+                            Icons.Outlined.EditCalendar,
+                            contentDescription = "Alterar meta semanal",
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.size(13.dp),
+                        )
+                        Text(
+                            "Meta ${summary.weeklyGoal}/sem",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        )
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                IconButton(onClick = onPrevMonth, modifier = Modifier.size(30.dp)) {
+                    Icon(
+                        Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
+                        contentDescription = "Mês anterior",
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+                Text(
+                    monthTitle,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                IconButton(
+                    onClick = onNextMonth,
+                    enabled = canGoNext,
+                    modifier = Modifier.size(30.dp),
+                ) {
+                    Icon(
+                        Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                        contentDescription = "Próximo mês",
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
+
+            val progress = (summary.workoutsThisWeek.toFloat() / summary.weeklyGoal.coerceAtLeast(1)).coerceIn(0f, 1f)
+            LinearProgressIndicator(
+                progress = { progress },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(7.dp)
+                    .clip(RoundedCornerShape(999.dp)),
+                color = MaterialTheme.colorScheme.primary,
+                trackColor = MaterialTheme.colorScheme.surfaceVariant,
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                FitMetricTile(
+                    value = "${summary.workoutsThisWeek}/${summary.weeklyGoal}",
+                    label = "Semana",
+                    highlighted = summary.workoutsThisWeek >= summary.weeklyGoal,
+                    modifier = Modifier.weight(1f),
+                )
+                FitMetricTile(
+                    value = "${summary.currentWeekStreak} sem",
+                    label = "Ofensiva",
+                    highlighted = summary.currentWeekStreak > 0,
+                    modifier = Modifier.weight(1f),
+                )
+                FitMetricTile(
+                    value = "${summary.bestWeekStreak} sem",
+                    label = "Recorde",
+                    modifier = Modifier.weight(1f),
+                )
+            }
+
+            val dayHeaders = listOf("S", "T", "Q", "Q", "S", "S", "D")
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                dayHeaders.forEach { h ->
+                    Text(
+                        text = h,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+
+            val firstDay = month.atDay(1)
+            val leadingBlanks = firstDay.dayOfWeek.value - 1
+            val daysInMonth = month.lengthOfMonth()
+            val totalSlots = ((leadingBlanks + daysInMonth + 6) / 7) * 7
+            val slots = (0 until totalSlots).map { idx ->
+                val dayNumber = idx - leadingBlanks + 1
+                if (dayNumber in 1..daysInMonth) month.atDay(dayNumber) else null
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                slots.chunked(7).forEach { weekRow ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        weekRow.forEach { date ->
+                            if (date == null) {
+                                Spacer(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(32.dp),
+                                )
+                            } else {
+                                val trainedCount = summary.trainedDaysInMonth[date] ?: 0
+                                val isTrained = trainedCount > 0
+                                val isToday = date == today
+                                val hasSyncedCheckin = date in summary.syncedCheckinDaysInMonth
+                                val bgColor = if (isTrained) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
+                                }
+                                val fgColor = if (isTrained) {
+                                    MaterialTheme.colorScheme.onPrimary
+                                } else if (date.isAfter(today)) {
+                                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+                                } else {
+                                    MaterialTheme.colorScheme.onSurface
+                                }
+
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(32.dp)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(bgColor)
+                                        .then(
+                                            if (isToday) {
+                                                Modifier.border(
+                                                    BorderStroke(
+                                                        1.5.dp,
+                                                        if (isTrained) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.primary,
+                                                    ),
+                                                    RoundedCornerShape(8.dp),
+                                                )
+                                            } else {
+                                                Modifier
+                                            },
+                                        ),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        text = date.dayOfMonth.toString(),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = if (isTrained || isToday) FontWeight.Bold else FontWeight.Normal,
+                                        color = fgColor,
+                                    )
+                                    if (hasSyncedCheckin) {
+                                        Box(
+                                            modifier = Modifier
+                                                .align(Alignment.BottomCenter)
+                                                .padding(bottom = 3.dp)
+                                                .size(5.dp)
+                                                .clip(CircleShape)
+                                                .background(if (isTrained) extras.dropsetColor else MaterialTheme.colorScheme.secondary),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(10.dp)
+                            .clip(RoundedCornerShape(3.dp))
+                            .background(MaterialTheme.colorScheme.primary),
+                    )
+                    Text("Treino", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(10.dp)
+                            .border(1.5.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(3.dp)),
+                    )
+                    Text("Hoje", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(6.dp)
+                            .clip(CircleShape)
+                            .background(extras.dropsetColor),
+                    )
+                    Text("Check-in enviado", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }

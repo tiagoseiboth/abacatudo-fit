@@ -36,6 +36,7 @@ class CloudBackupCoordinator(
     private val preferencesStore: FitPreferencesStore,
     private val networkStatus: NetworkStatusProvider,
     private val cacheRootDir: File,
+    private val onScheduleBackgroundSync: () -> Unit = {},
 ) {
     private val mutex = Mutex()
     private val json = Json {
@@ -48,15 +49,19 @@ class CloudBackupCoordinator(
     val uiState: StateFlow<CloudBackupUiState> = _uiState.asStateFlow()
 
     suspend fun triggerAutoBackupOnAppOpen() {
-        runAutomaticIfEligible(reasonLabel = "automático ao abrir (Wi-Fi)")
+        runAutomaticIfEligible(reasonLabel = "automático ao abrir (Wi-Fi)", allowScheduleRetry = true)
     }
 
     suspend fun triggerAutoBackupAfterWorkout() {
-        runAutomaticIfEligible(reasonLabel = "automático pós-treino (Wi-Fi)")
+        runAutomaticIfEligible(reasonLabel = "automático pós-treino (Wi-Fi)", allowScheduleRetry = true)
     }
 
     suspend fun triggerAutoBackupOnBodyUpdate() {
-        runAutomaticIfEligible(reasonLabel = "automático evolução corporal (Wi-Fi)")
+        runAutomaticIfEligible(reasonLabel = "automático evolução corporal (Wi-Fi)", allowScheduleRetry = true)
+    }
+
+    suspend fun triggerAutoBackupFromWorker(): Boolean {
+        return runAutomaticIfEligible(reasonLabel = "automático em segundo plano (Wi-Fi)", allowScheduleRetry = false)
     }
 
     suspend fun onAccountAuthenticated(userId: String) {
@@ -115,20 +120,29 @@ class CloudBackupCoordinator(
         }
     }
 
-    private suspend fun runAutomaticIfEligible(reasonLabel: String) {
-        val session = preferencesStore.getSession() ?: return
-        if (!networkStatus.isOnValidatedWifi()) return
+    private suspend fun runAutomaticIfEligible(
+        reasonLabel: String,
+        allowScheduleRetry: Boolean = true,
+    ): Boolean {
+        val session = preferencesStore.getSession() ?: return true
         val prefs = preferencesStore.getPreferences()
-        if (!prefs.autoBackupWifiEnabled) return
-        val anyCategoryEnabled = prefs.backupWorkoutsEnabled ||
-            prefs.backupCheckinsEnabled ||
-            prefs.backupBodyEvolutionEnabled
-        if (!anyCategoryEnabled) return
+
+        if (!networkStatus.isOnValidatedWifi()) {
+            val hasPending = prefs.localDataRevision != prefs.lastBackedUpRevision ||
+                prefs.lastBackedUpUserId != session.userId
+            if (allowScheduleRetry && hasPending) {
+                onScheduleBackgroundSync()
+            }
+            return true
+        }
 
         // Proteção contra sobrescrita ao entrar em um aparelho novo ou trocar de conta
         if (prefs.lastBackedUpUserId != session.userId) {
             when (val remoteMetaRes = backendClient.fetchBackupMetadata()) {
-                is RemoteResult.Error -> return
+                is RemoteResult.Error -> {
+                    if (allowScheduleRetry) onScheduleBackgroundSync()
+                    return false
+                }
                 is RemoteResult.Success -> {
                     val meta = remoteMetaRes.data
                     if (meta != null) {
@@ -141,17 +155,21 @@ class CloudBackupCoordinator(
                                 remoteBackupAvailableToRestore = true,
                             )
                         }
-                        return
+                        return true
                     }
-                    if (prefs.localDataRevision == 0L) return
+                    if (prefs.localDataRevision == 0L) return true
                 }
             }
         }
 
         val hasPendingChanges = prefs.localDataRevision != prefs.lastBackedUpRevision ||
             prefs.lastBackedUpUserId != session.userId
-        if (!hasPendingChanges) return
-        executeBackupInternal(requireWifiOnly = true, triggerLabel = reasonLabel)
+        if (!hasPendingChanges) return true
+        val res = executeBackupInternal(requireWifiOnly = true, triggerLabel = reasonLabel)
+        if (res.isFailure && allowScheduleRetry) {
+            onScheduleBackgroundSync()
+        }
+        return res.isSuccess
     }
 
     suspend fun runManualBackup(): Result<BackupRestoreSummary> {
@@ -175,24 +193,15 @@ class CloudBackupCoordinator(
         }
 
         val prefsBefore = preferencesStore.getPreferences()
-        if (!prefsBefore.backupWorkoutsEnabled &&
-            !prefsBefore.backupCheckinsEnabled &&
-            !prefsBefore.backupBodyEvolutionEnabled
-        ) {
-            val msg = "Ative ao menos uma categoria de backup antes de enviar."
-            if (!requireWifiOnly) _uiState.update { it.copy(errorMessage = msg) }
-            return Result.failure(IllegalStateException(msg))
-        }
-
         _uiState.update { it.copy(isRunning = true, errorMessage = null, statusMessage = "Preparando backup ($triggerLabel)...") }
 
         return try {
             val snapshot = zipBackupManager.buildBackupSnapshot(
-                includeVideos = prefsBefore.includeVideosInCloudBackup,
+                includeVideos = true,
                 maxCloudObjectBytes = LocalMediaStore.MAX_CLOUD_MEDIA_BYTES,
-                includeWorkouts = prefsBefore.backupWorkoutsEnabled,
-                includeCheckins = prefsBefore.backupCheckinsEnabled,
-                includeBodyEvolution = prefsBefore.backupBodyEvolutionEnabled,
+                includeWorkouts = true,
+                includeCheckins = true,
+                includeBodyEvolution = true,
             )
 
             // Se não trocou de usuário e o hash completo do manifesto é idêntico ao último enviado, evita reupload

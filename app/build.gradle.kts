@@ -67,8 +67,8 @@ android {
     applicationId = "com.abacatudo.fit"
     minSdk = 26
     targetSdk = 37
-    versionCode = 3
-    versionName = "1.0.2"
+    versionCode = 4
+    versionName = "1.1.0"
     buildConfigField("String", "GITHUB_REPO_OWNER", "\"$githubOwner\"")
     buildConfigField("String", "GITHUB_REPO_NAME", "\"$githubRepo\"")
     buildConfigField("String", "SUPABASE_URL", "\"$supabaseUrl\"")
@@ -148,6 +148,7 @@ dependencies {
   implementation(libs.androidx.room.ktx)
   ksp(libs.androidx.room.compiler)
   implementation(libs.androidx.datastore.preferences)
+  implementation(libs.androidx.work.runtime.ktx)
 
   implementation(libs.okhttp)
   implementation(libs.kotlinx.serialization.json)

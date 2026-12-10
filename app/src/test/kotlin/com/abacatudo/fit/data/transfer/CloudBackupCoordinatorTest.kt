@@ -26,6 +26,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
+import java.io.RandomAccessFile
 
 class CloudBackupCoordinatorTest {
 
@@ -52,8 +53,16 @@ class CloudBackupCoordinatorTest {
         val net = FakeNetworkStatus(online = online, wifi = wifi)
         val backend = FakeFitBackendClient()
         val zipMgr = ZipBackupManager(exDao, tplDao, sesDao, bodyDao, socialDao, restoreDao, prefStore, mediaStore, cacheDir)
-        val coordinator = CloudBackupCoordinator(zipMgr, backend, prefStore, net, cacheDir)
-        return Env(exDao, sesDao, bodyDao, socialDao, prefStore, mediaStore, net, backend, coordinator)
+        val scheduledSyncCalls = intArrayOf(0)
+        val coordinator = CloudBackupCoordinator(
+            zipBackupManager = zipMgr,
+            backendClient = backend,
+            preferencesStore = prefStore,
+            networkStatus = net,
+            cacheRootDir = cacheDir,
+            onScheduleBackgroundSync = { scheduledSyncCalls[0] += 1 },
+        )
+        return Env(exDao, sesDao, bodyDao, socialDao, prefStore, mediaStore, net, backend, coordinator, scheduledSyncCalls)
     }
 
     private data class Env(
@@ -66,6 +75,7 @@ class CloudBackupCoordinatorTest {
         val net: FakeNetworkStatus,
         val backend: FakeFitBackendClient,
         val coordinator: CloudBackupCoordinator,
+        val scheduledSyncCalls: IntArray,
     )
 
     @Test
@@ -77,10 +87,11 @@ class CloudBackupCoordinatorTest {
         val chkFile = env.mediaStore.saveCheckinPhotoBytes("c1", byteArrayOf(40, 50, 60))
         env.sesDao.upsertSession(WorkoutSessionEntity("s1", null, "Pernas", "strength", 10L, 20L, 1200, "", "c1", chkFile.absolutePath, 20L))
 
-        // 1. Dados móveis bloqueia automático
+        // 1. Dados móveis bloqueia automático, mas agenda Worker Wi-Fi em segundo plano
         env.net.wifi = false
         env.coordinator.triggerAutoBackupOnAppOpen()
         assertTrue(env.backend.uploadedBackupPaths.isEmpty())
+        assertEquals(1, env.scheduledSyncCalls[0])
 
         // 2. Wi-Fi ao abrir executa backup completo + fotos de progresso + checkin_photos + sem tokens
         env.net.wifi = true
@@ -106,15 +117,18 @@ class CloudBackupCoordinatorTest {
     }
 
     @Test
-    fun `manual backup works on mobile data and respects video toggle and 25MB limit`() = runTest {
+    fun `manual backup works on mobile data and enforces 25MB per-object limit`() = runTest {
         val env = setupEnv("manual", online = true, wifi = false)
-        env.prefStore.setIncludeVideosInCloudBackup(false)
-        File(env.mediaStore.dirFor(LocalMediaStore.FOLDER_EXERCISE_MEDIA), "demo.mp4").writeBytes(byteArrayOf(1, 2, 3))
+        val mediaDir = env.mediaStore.dirFor(LocalMediaStore.FOLDER_EXERCISE_MEDIA)
+        File(mediaDir, "demo.mp4").writeBytes(byteArrayOf(1, 2, 3))
+        val largeVideo = File(mediaDir, "huge.mp4")
+        RandomAccessFile(largeVideo, "rw").use { it.setLength(26L * 1024L * 1024L) }
         env.bodyDao.upsertMeasurement(BodyMeasurementEntity("m1", "2026-12-10", 78.5, null, null, null, null, null, null, null, "", 1L))
 
         val res = env.coordinator.runManualBackup()
         assertTrue(res.isSuccess)
-        assertFalse("usr-1/exercise_media/demo.mp4" in env.backend.backupBucket.keys)
+        assertTrue("usr-1/exercise_media/demo.mp4" in env.backend.backupBucket.keys)
+        assertFalse("usr-1/exercise_media/huge.mp4" in env.backend.backupBucket.keys)
         assertEquals(1, env.coordinator.uiState.value.skippedLargeOrVideoCount)
     }
 
@@ -144,96 +158,51 @@ class CloudBackupCoordinatorTest {
     }
 
     @Test
-    fun `default preferences enable automatic wifi backup and all categories`() {
+    fun `default preferences enable permanent cloud backup, disable local zip, and set weekly goal to 4`() {
         val prefs = FitPreferences()
         assertTrue(prefs.autoBackupWifiEnabled)
         assertTrue(prefs.backupWorkoutsEnabled)
         assertTrue(prefs.backupCheckinsEnabled)
         assertTrue(prefs.backupBodyEvolutionEnabled)
         assertTrue(prefs.includeVideosInCloudBackup)
+        assertFalse(prefs.localZipBackupEnabled)
+        assertEquals(4, prefs.weeklyWorkoutGoal)
         assertFalse(prefs.sessionNeedsReauth)
     }
 
     @Test
-    fun `disabling autoBackupWifiEnabled skips auto wifi backup but allows manual backup`() = runTest {
+    fun `permanent cloud backup protects all categories and videos even when local zip toggles are false`() = runTest {
         val env = setupEnv(
-            folderName = "wifi_toggle",
-            prefs = FitPreferences(localDataRevision = 1L, lastBackedUpRevision = 0L, autoBackupWifiEnabled = false),
-        )
-        env.exDao.upsert(ExerciseEntity("ex1", "agach", "Agachamento", "quads", "", "Barra", "weight_reps", "squat", "lateral_front", "1", "", 90, null, "", 0, 0, 1L))
-
-        env.coordinator.triggerAutoBackupOnAppOpen()
-        assertTrue(env.backend.uploadedBackupPaths.isEmpty())
-
-        val manual = env.coordinator.runManualBackup()
-        assertTrue(manual.isSuccess)
-        assertTrue("usr-1/manifest.json" in env.backend.uploadedBackupPaths)
-    }
-
-    @Test
-    fun `partial category backup excludes disabled categories and partial restore preserves local disabled data`() = runTest {
-        val src = setupEnv(
-            folderName = "partial_src",
+            folderName = "permanent_cloud",
             prefs = FitPreferences(
                 localDataRevision = 1L,
                 lastBackedUpRevision = 0L,
-                backupWorkoutsEnabled = true,
-                backupCheckinsEnabled = false,
-                backupBodyEvolutionEnabled = false,
-            ),
-        )
-        src.exDao.upsert(ExerciseEntity("ex1", "sup", "Supino", "chest", "", "Barra", "weight_reps", "bench", "lateral_top", "1", "", 90, null, "", 0, 0, 1L))
-        src.sesDao.upsertSession(WorkoutSessionEntity("s1", null, "Peito", "strength", 10L, 20L, 900, "", null, null, 20L))
-        val (progRel, _) = src.mediaStore.saveProgressPhotoBytes("p_src", byteArrayOf(1, 2, 3))
-        src.bodyDao.upsertProgressPhoto(ProgressPhotoEntity("p_src", "2026-12-10", "front", progRel, "", 1L))
-        src.bodyDao.upsertMeasurement(BodyMeasurementEntity("m_src", "2026-12-10", 80.0, null, null, null, null, null, null, null, "", 1L))
-        val chkFile = src.mediaStore.saveCheckinPhotoBytes("c_src", byteArrayOf(4, 5, 6))
-        src.socialDao.upsertPendingCheckin(PendingCheckinUploadEntity("c_src", "s1", "usr-1", "2026-12-10", "strength", 15, "", chkFile.absolutePath, "camera", null, 0, "g1", 1, 1, null, "PENDING", 0, null, 1L))
-
-        val res = src.coordinator.runManualBackup()
-        assertTrue(res.isSuccess)
-        assertFalse("usr-1/progress_photos/p_src.jpg" in src.backend.backupBucket.keys)
-        assertFalse("usr-1/checkin_photos/c_src.jpg" in src.backend.backupBucket.keys)
-        val uploadedData = src.backend.backupBucket["usr-1/data.json"]!!.toString(Charsets.UTF_8)
-        assertFalse(uploadedData.contains("p_src"))
-        assertFalse(uploadedData.contains("m_src"))
-        assertFalse(uploadedData.contains("c_src"))
-
-        // Aparelho destino já tem foto de progresso e medida locais que NÃO podem ser apagadas ao restaurar apenas treinos
-        val dst = setupEnv("partial_dst")
-        dst.backend.backupBucket.putAll(src.backend.backupBucket)
-        val (dstProgRel, _) = dst.mediaStore.saveProgressPhotoBytes("p_local", byteArrayOf(9, 9))
-        dst.bodyDao.upsertProgressPhoto(ProgressPhotoEntity("p_local", "2026-12-09", "side", dstProgRel, "keep", 1L))
-        dst.bodyDao.upsertMeasurement(BodyMeasurementEntity("m_local", "2026-12-09", 77.2, null, null, null, null, null, null, null, "keep", 1L))
-        dst.mediaStore.saveCheckinPhotoBytes("c_local", byteArrayOf(8, 8))
-
-        val restoreRes = dst.coordinator.restoreFromCloud()
-        assertTrue(restoreRes.isSuccess)
-        assertEquals(1, dst.sesDao.getSessionsOnce().size)
-        assertEquals(1, dst.bodyDao.getProgressPhotosOnce().size)
-        assertEquals(1, dst.bodyDao.getMeasurementsOnce().size)
-        assertTrue(dst.mediaStore.resolveSafeRelativeFile("progress_photos/p_local.jpg")?.exists() == true)
-        assertTrue(dst.mediaStore.resolveSafeRelativeFile("checkin_photos/c_local.jpg")?.exists() == true)
-    }
-
-    @Test
-    fun `disabling all backup categories skips auto backup and fails manual backup cleanly`() = runTest {
-        val env = setupEnv(
-            folderName = "all_disabled",
-            prefs = FitPreferences(
-                localDataRevision = 2L,
-                lastBackedUpRevision = 0L,
+                autoBackupWifiEnabled = false,
                 backupWorkoutsEnabled = false,
                 backupCheckinsEnabled = false,
                 backupBodyEvolutionEnabled = false,
+                includeVideosInCloudBackup = false,
+                localZipBackupEnabled = false,
             ),
         )
-        env.coordinator.triggerAutoBackupOnAppOpen()
-        assertTrue(env.backend.uploadedBackupPaths.isEmpty())
+        env.exDao.upsert(ExerciseEntity("ex1", "sup", "Supino", "chest", "", "Barra", "weight_reps", "bench", "lateral_top", "1", "", 90, null, "", 0, 0, 1L))
+        env.sesDao.upsertSession(WorkoutSessionEntity("s1", null, "Peito", "strength", 10L, 20L, 900, "", null, null, 20L))
+        val (progRel, _) = env.mediaStore.saveProgressPhotoBytes("p_src", byteArrayOf(1, 2, 3))
+        env.bodyDao.upsertProgressPhoto(ProgressPhotoEntity("p_src", "2026-12-10", "front", progRel, "", 1L))
+        env.bodyDao.upsertMeasurement(BodyMeasurementEntity("m_src", "2026-12-10", 80.0, null, null, null, null, null, null, null, "", 1L))
+        val chkFile = env.mediaStore.saveCheckinPhotoBytes("c_src", byteArrayOf(4, 5, 6))
+        env.socialDao.upsertPendingCheckin(PendingCheckinUploadEntity("c_src", "s1", "usr-1", "2026-12-10", "strength", 15, "", chkFile.absolutePath, "camera", null, 0, "g1", 1, 1, null, "PENDING", 0, null, 1L))
+        File(env.mediaStore.dirFor(LocalMediaStore.FOLDER_EXERCISE_MEDIA), "vid.mp4").writeBytes(byteArrayOf(7, 8, 9))
 
-        val manual = env.coordinator.runManualBackup()
-        assertTrue(manual.isFailure)
-        assertTrue(env.coordinator.uiState.value.errorMessage?.contains("categoria") == true)
+        env.coordinator.triggerAutoBackupOnAppOpen()
+        assertTrue("usr-1/manifest.json" in env.backend.uploadedBackupPaths)
+        assertTrue("usr-1/progress_photos/p_src.jpg" in env.backend.backupBucket.keys)
+        assertTrue("usr-1/checkin_photos/c_src.jpg" in env.backend.backupBucket.keys)
+        assertTrue("usr-1/exercise_media/vid.mp4" in env.backend.backupBucket.keys)
+        val uploadedData = env.backend.backupBucket["usr-1/data.json"]!!.toString(Charsets.UTF_8)
+        assertTrue(uploadedData.contains("p_src"))
+        assertTrue(uploadedData.contains("m_src"))
+        assertTrue(uploadedData.contains("c_src"))
     }
 
     @Test

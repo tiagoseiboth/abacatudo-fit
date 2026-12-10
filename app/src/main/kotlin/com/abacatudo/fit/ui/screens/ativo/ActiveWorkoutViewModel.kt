@@ -9,12 +9,14 @@ import com.abacatudo.fit.data.local.FitPreferencesStore
 import com.abacatudo.fit.data.repository.ExerciseRepository
 import com.abacatudo.fit.data.repository.WorkoutRepository
 import com.abacatudo.fit.data.transfer.CloudBackupCoordinator
+import com.abacatudo.fit.domain.calc.ProgressionSuggestion
 import com.abacatudo.fit.domain.calc.WorkoutCalculators
 import com.abacatudo.fit.domain.model.EffortType
 import com.abacatudo.fit.domain.model.Exercise
 import com.abacatudo.fit.domain.model.ExerciseLastReference
 import com.abacatudo.fit.domain.model.SessionExercise
 import com.abacatudo.fit.domain.model.SessionSet
+import com.abacatudo.fit.domain.model.SetType
 import com.abacatudo.fit.domain.model.WorkoutCategory
 import com.abacatudo.fit.domain.model.WorkoutSession
 import kotlinx.coroutines.delay
@@ -30,6 +32,7 @@ data class ActiveWorkoutUiState(
     val session: WorkoutSession? = null,
     val allExercises: List<Exercise> = emptyList(),
     val lastRefsByExerciseId: Map<String, ExerciseLastReference> = emptyMap(),
+    val suggestionsByExerciseId: Map<String, ProgressionSuggestion> = emptyMap(),
     val timerState: RestTimerUiState = RestTimerUiState(),
     val preferences: FitPreferences = FitPreferences(),
     val elapsedSec: Int = 0,
@@ -77,6 +80,16 @@ class ActiveWorkoutViewModel(
         }?.toMap().orEmpty()
 
         val baseTpl = current?.templateId?.let { tid -> templates.firstOrNull { it.id == tid } }
+        val targetRepsByExId = baseTpl?.exercises?.associate { it.exerciseId to it.targetRepsLabel }.orEmpty()
+        val suggestions = current?.exercises?.mapNotNull { ex ->
+            val id = ex.exerciseId ?: return@mapNotNull null
+            WorkoutCalculators.computeProgressionSuggestion(
+                sessions = sessions,
+                exerciseId = id,
+                trackingType = ex.trackingTypeSnapshot,
+                targetRepsLabel = targetRepsByExId[id],
+            )?.let { id to it }
+        }?.toMap().orEmpty()
         val diff = if (current != null && baseTpl != null) {
             current.exercises.mapNotNull { it.exerciseId } != baseTpl.exercises.map { it.exerciseId }
         } else {
@@ -88,6 +101,7 @@ class ActiveWorkoutViewModel(
             session = current,
             allExercises = exercises,
             lastRefsByExerciseId = refs,
+            suggestionsByExerciseId = suggestions,
             timerState = timer,
             preferences = prefs,
             elapsedSec = elapsed,
@@ -147,6 +161,33 @@ class ActiveWorkoutViewModel(
     fun updateSet(set: SessionSet) {
         viewModelScope.launch {
             workoutRepository.saveSet(set)
+        }
+    }
+
+    fun applySuggestionToPendingSets(ex: SessionExercise, suggestion: ProgressionSuggestion) {
+        val pendingWorking = ex.sets.filter { !it.isCompleted && it.setType == SetType.WORKING }
+        val targets = pendingWorking.ifEmpty { listOfNotNull(ex.sets.firstOrNull { !it.isCompleted }) }
+        if (targets.isEmpty()) return
+        viewModelScope.launch {
+            targets.forEach { target ->
+                workoutRepository.saveSet(
+                    target.copy(
+                        weightKg = suggestion.suggestedWeightKg ?: target.weightKg,
+                        reps = suggestion.suggestedReps ?: target.reps,
+                    ),
+                )
+            }
+        }
+    }
+
+    fun applyWeightToPendingSets(ex: SessionExercise, weightKg: Double) {
+        val pendingWorking = ex.sets.filter { !it.isCompleted && it.setType == SetType.WORKING }
+        val targets = pendingWorking.ifEmpty { listOfNotNull(ex.sets.firstOrNull { !it.isCompleted }) }
+        if (targets.isEmpty()) return
+        viewModelScope.launch {
+            targets.forEach { target ->
+                workoutRepository.saveSet(target.copy(weightKg = weightKg))
+            }
         }
     }
 

@@ -27,15 +27,18 @@ import androidx.compose.material.icons.outlined.PersonOutline
 import androidx.compose.material.icons.outlined.VerifiedUser
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -69,7 +72,9 @@ import kotlinx.coroutines.launch
 data class AuthUiState(
     val isLoading: Boolean = false,
     val errorMessage: String? = null,
+    val infoMessage: String? = null,
     val confirmationEmail: String? = null,
+    val showResendConfirmation: Boolean = false,
 )
 
 class AuthViewModel(
@@ -96,12 +101,27 @@ class AuthViewModel(
             else -> null
         }
         if (validationError != null) {
-            _uiState.update { it.copy(errorMessage = validationError, confirmationEmail = null) }
+            _uiState.update {
+                it.copy(
+                    errorMessage = validationError,
+                    infoMessage = null,
+                    confirmationEmail = null,
+                    showResendConfirmation = false,
+                )
+            }
             return
         }
 
         viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = true, errorMessage = null, confirmationEmail = null) }
+            _uiState.update {
+                it.copy(
+                    isLoading = true,
+                    errorMessage = null,
+                    infoMessage = null,
+                    confirmationEmail = null,
+                    showResendConfirmation = false,
+                )
+            }
             when (val res = socialRepo.signUp(cleanEmail, password, cleanName)) {
                 is RemoteResult.Success -> {
                     if (res.data.requiresEmailConfirmation) {
@@ -131,26 +151,100 @@ class AuthViewModel(
             else -> null
         }
         if (validationError != null) {
-            _uiState.update { it.copy(errorMessage = validationError, confirmationEmail = null) }
+            _uiState.update {
+                it.copy(
+                    errorMessage = validationError,
+                    infoMessage = null,
+                    confirmationEmail = null,
+                    showResendConfirmation = false,
+                )
+            }
             return
         }
 
         viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = true, errorMessage = null, confirmationEmail = null) }
+            _uiState.update {
+                it.copy(
+                    isLoading = true,
+                    errorMessage = null,
+                    infoMessage = null,
+                    confirmationEmail = null,
+                    showResendConfirmation = false,
+                )
+            }
             when (val res = socialRepo.signIn(cleanEmail, password)) {
                 is RemoteResult.Success -> {
                     cloudBackupCoordinator.onAccountAuthenticated(res.data.userId)
                     _uiState.update { it.copy(isLoading = false) }
                 }
                 is RemoteResult.Error -> {
-                    _uiState.update { it.copy(isLoading = false, errorMessage = res.messagePtBr) }
+                    val needsConfirm = res.messagePtBr.contains("Confirme seu e-mail", ignoreCase = true)
+                    _uiState.update {
+                        it.copy(
+                            isLoading = false,
+                            errorMessage = res.messagePtBr,
+                            showResendConfirmation = needsConfirm,
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    fun sendPasswordRecovery(email: String) {
+        val cleanEmail = email.trim()
+        if (!cleanEmail.contains('@') || !cleanEmail.contains('.')) {
+            _uiState.update { it.copy(errorMessage = "Informe um e-mail válido para recuperar a senha.", infoMessage = null) }
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoading = true, errorMessage = null, infoMessage = null) }
+            when (val res = socialRepo.sendPasswordRecovery(cleanEmail)) {
+                is RemoteResult.Success -> _uiState.update {
+                    it.copy(
+                        isLoading = false,
+                        infoMessage = "Enviamos um link de redefinição de senha para $cleanEmail.",
+                    )
+                }
+                is RemoteResult.Error -> _uiState.update {
+                    it.copy(isLoading = false, errorMessage = res.messagePtBr)
+                }
+            }
+        }
+    }
+
+    fun resendConfirmation(email: String) {
+        val cleanEmail = email.trim()
+        if (!cleanEmail.contains('@') || !cleanEmail.contains('.')) {
+            _uiState.update { it.copy(errorMessage = "Informe um e-mail válido para reenviar a confirmação.", infoMessage = null) }
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoading = true, errorMessage = null, infoMessage = null) }
+            when (val res = socialRepo.resendSignupConfirmation(cleanEmail)) {
+                is RemoteResult.Success -> _uiState.update {
+                    it.copy(
+                        isLoading = false,
+                        infoMessage = "E-mail de confirmação reenviado para $cleanEmail.",
+                        showResendConfirmation = false,
+                    )
+                }
+                is RemoteResult.Error -> _uiState.update {
+                    it.copy(isLoading = false, errorMessage = res.messagePtBr)
                 }
             }
         }
     }
 
     fun clearFeedback() {
-        _uiState.update { it.copy(errorMessage = null, confirmationEmail = null) }
+        _uiState.update {
+            it.copy(
+                errorMessage = null,
+                infoMessage = null,
+                confirmationEmail = null,
+                showResendConfirmation = false,
+            )
+        }
     }
 }
 
@@ -166,6 +260,8 @@ fun AuthScreen(
     var passwordInput by remember { mutableStateOf("") }
     var confirmPasswordInput by remember { mutableStateOf("") }
     var passwordVisible by remember { mutableStateOf(false) }
+    var showRecoveryDialog by remember { mutableStateOf(false) }
+    var recoveryEmailInput by remember { mutableStateOf("") }
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -284,6 +380,21 @@ fun AuthScreen(
                         )
                     }
 
+                    if (selectedTab == 1) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.End,
+                        ) {
+                            TextButton(
+                                onClick = {
+                                    recoveryEmailInput = emailInput
+                                    showRecoveryDialog = true
+                                },
+                                enabled = !state.isLoading,
+                            ) { Text("Esqueci minha senha") }
+                        }
+                    }
+
                     state.errorMessage?.let { err ->
                         Column(
                             modifier = Modifier
@@ -292,11 +403,38 @@ fun AuthScreen(
                                 .background(MaterialTheme.colorScheme.error.copy(alpha = 0.08f))
                                 .border(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.25f), RoundedCornerShape(12.dp))
                                 .padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             Text(
                                 text = err,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.error,
+                                fontWeight = FontWeight.Medium,
+                            )
+                            if (state.showResendConfirmation && emailInput.contains('@')) {
+                                OutlinedButton(
+                                    onClick = { viewModel.resendConfirmation(emailInput) },
+                                    enabled = !state.isLoading,
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) { Text("Reenviar e-mail de confirmação") }
+                            }
+                        }
+                    }
+
+                    state.infoMessage?.let { info ->
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f))
+                                .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.3f), RoundedCornerShape(12.dp))
+                                .padding(12.dp),
+                        ) {
+                            Text(
+                                text = info,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
                                 fontWeight = FontWeight.Medium,
                             )
                         }
@@ -327,15 +465,23 @@ fun AuthScreen(
                                     color = MaterialTheme.colorScheme.onPrimaryContainer,
                                 )
                             }
-                            FilledTonalButton(
-                                onClick = {
-                                    emailInput = pendingEmail
-                                    selectedTab = 1
-                                    viewModel.clearFeedback()
-                                },
-                                shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier.fillMaxWidth(),
-                            ) { Text("Ir para Entrar") }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                FilledTonalButton(
+                                    onClick = {
+                                        emailInput = pendingEmail
+                                        selectedTab = 1
+                                        viewModel.clearFeedback()
+                                    },
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier.weight(1f),
+                                ) { Text("Ir para Entrar") }
+                                OutlinedButton(
+                                    onClick = { viewModel.resendConfirmation(pendingEmail) },
+                                    enabled = !state.isLoading,
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier.weight(1f),
+                                ) { Text("Reenviar e-mail") }
+                            }
                         }
                     }
 
@@ -391,5 +537,42 @@ fun AuthScreen(
                 )
             }
         }
+    }
+
+    if (showRecoveryDialog) {
+        AlertDialog(
+            onDismissRequest = { showRecoveryDialog = false },
+            shape = RoundedCornerShape(24.dp),
+            title = { Text("Recuperar senha") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Informe seu e-mail cadastrado para receber o link de redefinição de senha.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    OutlinedTextField(
+                        value = recoveryEmailInput,
+                        onValueChange = { recoveryEmailInput = it },
+                        label = { Text("E-mail") },
+                        shape = RoundedCornerShape(12.dp),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val target = recoveryEmailInput.trim()
+                        showRecoveryDialog = false
+                        viewModel.sendPasswordRecovery(target)
+                    },
+                    enabled = recoveryEmailInput.contains('@') && recoveryEmailInput.contains('.'),
+                    shape = RoundedCornerShape(12.dp),
+                ) { Text("Enviar link") }
+            },
+            dismissButton = { TextButton(onClick = { showRecoveryDialog = false }) { Text("Cancelar") } },
+        )
     }
 }

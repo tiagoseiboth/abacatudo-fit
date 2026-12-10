@@ -1,6 +1,10 @@
 package com.abacatudo.fit.ui.screens.treinar
 
 import android.net.Uri
+import com.abacatudo.fit.data.local.FitPreferences
+import com.abacatudo.fit.data.local.FitPreferencesStore
+import java.time.YearMonth
+import kotlinx.coroutines.flow.flowOf
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -106,12 +110,14 @@ data class TreinarUiState(
     val activeSession: WorkoutSession? = null,
     val feedbackMessage: String? = null,
     val workoutsThisWeek: Int = 0,
+    val weeklyGoal: Int = 4,
     val setsThisWeek: Int = 0,
 )
 
 class TreinarViewModel(
     private val workoutRepository: WorkoutRepository,
     private val exerciseRepository: ExerciseRepository,
+    private val preferencesStore: FitPreferencesStore? = null,
 ) : ViewModel() {
 
     private val feedback = MutableStateFlow<String?>(null)
@@ -121,7 +127,8 @@ class TreinarViewModel(
         exerciseRepository.exercisesFlow,
         workoutRepository.sessionsFlow,
         feedback,
-    ) { templates, exercises, sessions, msg ->
+        preferencesStore?.preferencesFlow ?: flowOf(FitPreferences()),
+    ) { templates, exercises, sessions, msg, prefs ->
         val weekStartMs = LocalDate.now()
             .with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
             .atStartOfDay(ZoneId.systemDefault())
@@ -131,12 +138,18 @@ class TreinarViewModel(
             val finishedAt = s.finishedAtEpochMs
             finishedAt != null && finishedAt >= weekStartMs
         }
+        val consistency = WorkoutCalculators.computeConsistencySummary(
+            sessions = sessions,
+            month = YearMonth.now(),
+            weeklyGoal = prefs.weeklyWorkoutGoal,
+        )
         TreinarUiState(
             templates = templates,
             exercisesById = exercises.associateBy { it.id },
             activeSession = sessions.firstOrNull { it.finishedAtEpochMs == null },
             feedbackMessage = msg,
-            workoutsThisWeek = weekFinished.size,
+            workoutsThisWeek = consistency.workoutsThisWeek,
+            weeklyGoal = consistency.weeklyGoal,
             setsThisWeek = weekFinished.sumOf { WorkoutCalculators.computeCompletedSetsCount(it) },
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), TreinarUiState())
@@ -292,7 +305,7 @@ fun TreinarScreen(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 FitMetricTile(
-                                    value = state.workoutsThisWeek.toString(),
+                                    value = "${state.workoutsThisWeek}/${state.weeklyGoal}",
                                     label = "Na semana",
                                     highlighted = state.workoutsThisWeek > 0,
                                     modifier = Modifier.weight(1f),

@@ -1,6 +1,7 @@
 package com.abacatudo.fit
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -12,12 +13,20 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.lifecycleScope
+import com.abacatudo.fit.core.shortcut.FitShortcutManager
 import com.abacatudo.fit.ui.AbacatudoFitApp
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
+
+sealed interface FitLaunchAction {
+    data object StartFreeWorkout : FitLaunchAction
+    data class StartTemplate(val templateId: String?) : FitLaunchAction
+}
 
 class MainActivity : ComponentActivity() {
 
     private var askedNotificationOnce = false
+    private val pendingLaunchAction = MutableStateFlow<FitLaunchAction?>(null)
 
     private val notificationPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission(),
@@ -26,6 +35,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        handleShortcutIntent(intent)
         val container = (application as AbacatudoFitApplication).container
 
         lifecycle.addObserver(
@@ -45,7 +55,29 @@ class MainActivity : ComponentActivity() {
             AbacatudoFitApp(
                 container = container,
                 onRequestNotificationPermissionIfNeeded = ::requestNotificationPermissionIfNeeded,
+                pendingLaunchActionFlow = pendingLaunchAction,
+                onConsumeLaunchAction = { pendingLaunchAction.value = null },
             )
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleShortcutIntent(intent)
+    }
+
+    private fun handleShortcutIntent(intent: Intent?) {
+        when (intent?.action) {
+            FitShortcutManager.ACTION_START_FREE_WORKOUT -> {
+                pendingLaunchAction.value = FitLaunchAction.StartFreeWorkout
+                intent.action = null
+            }
+            FitShortcutManager.ACTION_START_LAST_TEMPLATE -> {
+                val tid = intent.getStringExtra(FitShortcutManager.EXTRA_TEMPLATE_ID)
+                pendingLaunchAction.value = FitLaunchAction.StartTemplate(tid)
+                intent.action = null
+            }
         }
     }
 

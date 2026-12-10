@@ -69,7 +69,14 @@ class FakePreferencesStore(
         bumpLocalDataRevision()
     }
     override suspend fun setAutoBackupWifiEnabled(enabled: Boolean) {
-        prefsState.value = prefsState.value.copy(autoBackupWifiEnabled = enabled)
+        prefsState.value = prefsState.value.copy(autoBackupWifiEnabled = true)
+    }
+    override suspend fun setLocalZipBackupEnabled(enabled: Boolean) {
+        prefsState.value = prefsState.value.copy(localZipBackupEnabled = enabled)
+    }
+    override suspend fun setWeeklyWorkoutGoal(daysPerWeek: Int) {
+        prefsState.value = prefsState.value.copy(weeklyWorkoutGoal = daysPerWeek.coerceIn(1, 7))
+        bumpLocalDataRevision()
     }
     override suspend fun setBackupWorkoutsEnabled(enabled: Boolean) {
         prefsState.value = prefsState.value.copy(backupWorkoutsEnabled = enabled)
@@ -131,6 +138,7 @@ class FakePreferencesStore(
         backupWorkoutsEnabled: Boolean,
         backupCheckinsEnabled: Boolean,
         backupBodyEvolutionEnabled: Boolean,
+        weeklyWorkoutGoal: Int,
     ) {
         prefsState.value = prefsState.value.copy(
             defaultRestSec = defaultRestSec,
@@ -140,10 +148,11 @@ class FakePreferencesStore(
             showRpeColumnDefault = showRpeColumnDefault,
             includeVideosInCloudBackup = includeVideosInCloudBackup,
             themeMode = themeMode,
-            autoBackupWifiEnabled = autoBackupWifiEnabled,
+            autoBackupWifiEnabled = true,
             backupWorkoutsEnabled = backupWorkoutsEnabled,
             backupCheckinsEnabled = backupCheckinsEnabled,
             backupBodyEvolutionEnabled = backupBodyEvolutionEnabled,
+            weeklyWorkoutGoal = weeklyWorkoutGoal.coerceIn(1, 7),
         )
         bumpLocalDataRevision()
     }
@@ -374,6 +383,8 @@ class FakeFitBackendClient : FitBackendClient {
     override suspend fun signIn(email: String, password: String) =
         RemoteResult.Success(StoredSupabaseSession("jwt", "ref", 9999999999L, "usr-1", email))
 
+    override suspend fun sendPasswordRecovery(email: String) = RemoteResult.Success(Unit)
+    override suspend fun resendSignupConfirmation(email: String) = RemoteResult.Success(Unit)
     override suspend fun signOut() = RemoteResult.Success(Unit)
     override suspend fun fetchMyGroups() = RemoteResult.Success(listOf(AbacatudoGroup("g1", "Gym", "fitness", 3)))
     override suspend fun uploadCheckinPhoto(storagePath: String, jpegBytes: ByteArray): RemoteResult<String> {

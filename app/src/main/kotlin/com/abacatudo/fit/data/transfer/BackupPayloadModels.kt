@@ -53,6 +53,7 @@ data class BackupPreferencesDto(
     val backupWorkoutsEnabled: Boolean = true,
     val backupCheckinsEnabled: Boolean = true,
     val backupBodyEvolutionEnabled: Boolean = true,
+    val weeklyWorkoutGoal: Int = 4,
 )
 
 @Serializable

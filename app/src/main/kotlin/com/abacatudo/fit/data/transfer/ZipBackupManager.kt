@@ -102,6 +102,7 @@ class ZipBackupManager(
                 backupWorkoutsEnabled = prefs.backupWorkoutsEnabled,
                 backupCheckinsEnabled = prefs.backupCheckinsEnabled,
                 backupBodyEvolutionEnabled = prefs.backupBodyEvolutionEnabled,
+                weeklyWorkoutGoal = prefs.weeklyWorkoutGoal,
             ),
             exercises = exercises.map { it.toBackupDto() },
             exerciseMedia = mediaEntities.map { it.toBackupDto() },
@@ -184,9 +185,21 @@ class ZipBackupManager(
         )
     }
 
-    suspend fun exportZipToStream(outputStream: OutputStream): Result<BackupRestoreSummary> = withContext(Dispatchers.IO) {
+    suspend fun exportZipToStream(
+        outputStream: OutputStream,
+        includeWorkouts: Boolean = true,
+        includeCheckins: Boolean = true,
+        includeBodyEvolution: Boolean = true,
+        includeVideos: Boolean = true,
+    ): Result<BackupRestoreSummary> = withContext(Dispatchers.IO) {
         runCatching {
-            val snapshot = buildBackupSnapshot(includeVideos = true, maxCloudObjectBytes = null)
+            val snapshot = buildBackupSnapshot(
+                includeVideos = includeVideos,
+                maxCloudObjectBytes = null,
+                includeWorkouts = includeWorkouts,
+                includeCheckins = includeCheckins,
+                includeBodyEvolution = includeBodyEvolution,
+            )
             ZipOutputStream(BufferedOutputStream(outputStream)).use { zip ->
                 writeBytesEntry(zip, "manifest.json", snapshot.manifestBytes)
                 writeBytesEntry(zip, "data.json", snapshot.dataJsonBytes)
@@ -374,7 +387,20 @@ class ZipBackupManager(
             backupWorkoutsEnabled = pref.backupWorkoutsEnabled,
             backupCheckinsEnabled = pref.backupCheckinsEnabled,
             backupBodyEvolutionEnabled = pref.backupBodyEvolutionEnabled,
+            weeklyWorkoutGoal = pref.weeklyWorkoutGoal,
         )
+    }
+
+    fun cleanupTempBackupCache() {
+        cacheRootDir.listFiles()?.forEach { child ->
+            if (child.isDirectory &&
+                (child.name.startsWith("cloud_restore_") ||
+                    child.name.startsWith("zip_restore_") ||
+                    child.name == "shared_templates")
+            ) {
+                runCatching { child.deleteRecursively() }
+            }
+        }
     }
 
     suspend fun clearAllLocalUserData(reseedExercises: suspend () -> Unit = {}) = withContext(Dispatchers.IO) {

@@ -39,6 +39,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -59,6 +60,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.abacatudo.fit.AbacatudoFitAppContainer
+import com.abacatudo.fit.FitLaunchAction
 import com.abacatudo.fit.data.local.StoredSupabaseSession
 import com.abacatudo.fit.domain.calc.WorkoutCalculators
 import com.abacatudo.fit.ui.components.AppUpdateDialogHost
@@ -87,6 +89,9 @@ import com.abacatudo.fit.ui.screens.treinar.TreinarScreen
 import com.abacatudo.fit.ui.screens.treinar.TreinarViewModel
 import com.abacatudo.fit.ui.theme.AbacatudoFitTheme
 import com.abacatudo.fit.ui.theme.LocalAbacatudoFitColors
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
@@ -100,10 +105,13 @@ private sealed interface AuthGateState {
 fun AbacatudoFitApp(
     container: AbacatudoFitAppContainer,
     onRequestNotificationPermissionIfNeeded: () -> Unit,
+    pendingLaunchActionFlow: StateFlow<FitLaunchAction?> = MutableStateFlow(null),
+    onConsumeLaunchAction: () -> Unit = {},
 ) {
     val prefs by container.settingsDataStore.preferencesFlow.collectAsStateWithLifecycle(
         initialValue = com.abacatudo.fit.data.local.FitPreferences(),
     )
+    val pendingLaunchAction by pendingLaunchActionFlow.collectAsStateWithLifecycle()
     val authGateFlow = remember(container) {
         container.settingsDataStore.sessionFlow.map { sess ->
             if (sess == null) AuthGateState.Unauthenticated else AuthGateState.Authenticated(sess)
@@ -157,6 +165,27 @@ fun AbacatudoFitApp(
                     val currentRoute = navEntry?.destination?.route
                     val isBottomTab = FitBottomTab.entries.any { it.route == currentRoute }
                     val extras = LocalAbacatudoFitColors.current
+
+                    LaunchedEffect(pendingLaunchAction) {
+                        val action = pendingLaunchAction ?: return@LaunchedEffect
+                        onConsumeLaunchAction()
+                        val session = when (action) {
+                            FitLaunchAction.StartFreeWorkout -> container.workoutRepository.startFreeSession()
+                            is FitLaunchAction.StartTemplate -> {
+                                val templates = container.workoutRepository.templatesFlow.first()
+                                val chosen = action.templateId?.let { id -> templates.firstOrNull { it.id == id } }
+                                    ?: templates.firstOrNull()
+                                if (chosen != null) {
+                                    container.workoutRepository.startSessionFromTemplate(chosen)
+                                } else {
+                                    container.workoutRepository.startFreeSession()
+                                }
+                            }
+                        }
+                        navController.navigate(FitRoutes.activeWorkout(session.id)) {
+                            launchSingleTop = true
+                        }
+                    }
 
                     Scaffold(
                         containerColor = MaterialTheme.colorScheme.background,
@@ -322,7 +351,13 @@ fun AbacatudoFitApp(
                             ) {
                                 composable(FitBottomTab.TREINAR.route) {
                                     val vm: TreinarViewModel = viewModel(
-                                        factory = singleFactory { TreinarViewModel(container.workoutRepository, container.exerciseRepository) },
+                                        factory = singleFactory {
+                                            TreinarViewModel(
+                                                workoutRepository = container.workoutRepository,
+                                                exerciseRepository = container.exerciseRepository,
+                                                preferencesStore = container.settingsDataStore,
+                                            )
+                                        },
                                     )
                                     TreinarScreen(
                                         viewModel = vm,
@@ -350,6 +385,7 @@ fun AbacatudoFitApp(
                                                 bodyRepository = container.bodyRepository,
                                                 socialRepo = container.socialCheckinRepository,
                                                 onBodyDataChanged = { container.cloudBackupCoordinator.triggerAutoBackupOnBodyUpdate() },
+                                                preferencesStore = container.settingsDataStore,
                                             )
                                         },
                                     )

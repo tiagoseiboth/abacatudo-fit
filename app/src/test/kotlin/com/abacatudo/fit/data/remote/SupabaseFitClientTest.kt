@@ -213,4 +213,32 @@ class SupabaseFitClientTest {
         assertFalse(client.refreshSessionIfNeeded(minRemainingSec = 600L))
         assertEquals(1, expiredCalled)
     }
+
+    @Test
+    fun `sendPasswordRecovery posts email to auth recover endpoint`() = runTest {
+        val client = buildClient(session = null)
+        server.enqueue(MockResponse().setResponseCode(200).setBody("{}"))
+
+        val res = client.sendPasswordRecovery("atleta@abacatudo.com")
+        assertTrue(res is RemoteResult.Success)
+        val req = server.takeRequest()
+        assertEquals("POST", req.method)
+        assertEquals("/auth/v1/recover", req.path)
+        assertTrue(req.body.readUtf8().contains("atleta@abacatudo.com"))
+    }
+
+    @Test
+    fun `resendSignupConfirmation posts signup type to auth resend endpoint`() = runTest {
+        val client = buildClient(session = null)
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"messageId":"m-1"}"""))
+
+        val res = client.resendSignupConfirmation("novo@abacatudo.com")
+        assertTrue(res is RemoteResult.Success)
+        val req = server.takeRequest()
+        assertEquals("POST", req.method)
+        assertEquals("/auth/v1/resend", req.path)
+        val body = req.body.readUtf8()
+        assertTrue(body.contains("\"type\":\"signup\""))
+        assertTrue(body.contains("novo@abacatudo.com"))
+    }
 }

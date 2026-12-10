@@ -32,7 +32,9 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.TrendingUp
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Calculate
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Info
@@ -84,6 +86,7 @@ import com.abacatudo.fit.domain.model.SetType
 import com.abacatudo.fit.domain.model.TrackingType
 import com.abacatudo.fit.ui.components.FitCard
 import com.abacatudo.fit.ui.components.FitPillBadge
+import com.abacatudo.fit.ui.components.PlateCalculatorDialog
 import com.abacatudo.fit.ui.screens.treinar.ExercisePickerDialog
 import com.abacatudo.fit.ui.theme.LocalAbacatudoFitColors
 import kotlinx.coroutines.delay
@@ -102,6 +105,7 @@ fun ActiveWorkoutScreen(
     val extras = LocalAbacatudoFitColors.current
 
     var showPicker by remember { mutableStateOf(false) }
+    var plateCalcTarget by remember { mutableStateOf<Pair<SessionExercise, Double?>?>(null) }
     var addAsSuperset by remember { mutableStateOf(false) }
     var showRpeFields by remember(state.preferences.showRpeColumnDefault) {
         mutableStateOf(state.preferences.showRpeColumnDefault)
@@ -437,6 +441,18 @@ fun ActiveWorkoutScreen(
                                                 Icon(Icons.Outlined.Info, contentDescription = "Ver execução", modifier = Modifier.size(18.dp))
                                             }
                                         }
+                                        if (ex.trackingTypeSnapshot == TrackingType.WEIGHT_REPS) {
+                                            IconButton(
+                                                onClick = {
+                                                    val seedW = ex.sets.firstOrNull { !it.isCompleted }?.weightKg
+                                                        ?: ex.sets.lastOrNull()?.weightKg
+                                                    plateCalcTarget = ex to seedW
+                                                },
+                                                modifier = Modifier.size(34.dp),
+                                            ) {
+                                                Icon(Icons.Outlined.Calculate, contentDescription = "Calculadora de anilhas", modifier = Modifier.size(18.dp))
+                                            }
+                                        }
                                         IconButton(
                                             onClick = {
                                                 onRequestNotificationPermissionIfNeeded()
@@ -474,6 +490,57 @@ fun ActiveWorkoutScreen(
                                         color = if (ex.notes.isNotBlank()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                                     )
+                                }
+
+                                val suggestion = ex.exerciseId?.let { state.suggestionsByExerciseId[it] }
+                                if (suggestion != null && ex.sets.any { !it.isCompleted }) {
+                                    Surface(
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.08f),
+                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)),
+                                        modifier = Modifier.fillMaxWidth(),
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        ) {
+                                            Icon(
+                                                Icons.AutoMirrored.Outlined.TrendingUp,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.size(16.dp),
+                                            )
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    suggestion.labelPtBr,
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = MaterialTheme.colorScheme.primary,
+                                                )
+                                                Text(
+                                                    suggestion.reasonPtBr,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                )
+                                            }
+                                            Surface(
+                                                shape = RoundedCornerShape(999.dp),
+                                                color = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(999.dp))
+                                                    .clickable { viewModel.applySuggestionToPendingSets(ex, suggestion) },
+                                            ) {
+                                                Text(
+                                                    "Aplicar",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = MaterialTheme.colorScheme.onPrimary,
+                                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                                )
+                                            }
+                                        }
+                                    }
                                 }
 
                                 // Micro-cabeçalho alinhado das colunas de séries
@@ -608,6 +675,17 @@ fun ActiveWorkoutScreen(
                 ) { Text("Salvar") }
             },
             dismissButton = { TextButton(onClick = { editNotesExercise = null }) { Text("Cancelar") } },
+        )
+    }
+
+    plateCalcTarget?.let { (targetEx, seedWeight) ->
+        PlateCalculatorDialog(
+            initialTargetWeightKg = seedWeight,
+            onDismiss = { plateCalcTarget = null },
+            onApplyTargetWeight = { achievedWeightKg ->
+                viewModel.applyWeightToPendingSets(targetEx, achievedWeightKg)
+                plateCalcTarget = null
+            },
         )
     }
 

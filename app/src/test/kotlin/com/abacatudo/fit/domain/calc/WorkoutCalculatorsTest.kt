@@ -1,5 +1,6 @@
 package com.abacatudo.fit.domain.calc
 
+import com.abacatudo.fit.domain.model.EffortType
 import com.abacatudo.fit.domain.model.MuscleGroup
 import com.abacatudo.fit.domain.model.SessionExercise
 import com.abacatudo.fit.domain.model.SessionSet
@@ -14,6 +15,9 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.time.LocalDate
+import java.time.YearMonth
+import java.time.ZoneOffset
 
 class WorkoutCalculatorsTest {
 
@@ -86,5 +90,131 @@ class WorkoutCalculatorsTest {
             listOf(WorkoutBadge.GALLERY, WorkoutBadge.EXIF_OTHER_DAY, WorkoutBadge.RETROACTIVE),
             WorkoutCalculators.resolveWorkoutBadges(WorkoutPhotoSource.GALLERY, "2026-12-08", "2026-12-10", "2026-12-05T10:00:00"),
         )
+    }
+
+    @Test
+    fun `computeProgressionSuggestion handles weight increase, rep progression, and max effort`() {
+        val hitTop = WorkoutSession(
+            id = "s-top",
+            title = "Peito",
+            category = WorkoutCategory.STRENGTH,
+            startedAtEpochMs = 1_000L,
+            finishedAtEpochMs = 2_000L,
+            exercises = listOf(
+                SessionExercise(
+                    id = "se-1",
+                    sessionId = "s-top",
+                    exerciseId = "bench",
+                    exerciseNameSnapshot = "Supino",
+                    trackingTypeSnapshot = TrackingType.WEIGHT_REPS,
+                    muscleGroupSnapshot = MuscleGroup.CHEST,
+                    orderIndex = 0,
+                    sets = listOf(
+                        SessionSet("1", "se-1", 0, SetType.WORKING, weightKg = 80.0, reps = 10, effortType = EffortType.RPE, effortValue = 8.0, isCompleted = true),
+                    ),
+                ),
+            ),
+        )
+        val upWeight = WorkoutCalculators.computeProgressionSuggestion(listOf(hitTop), "bench", TrackingType.WEIGHT_REPS, "8-10")
+        assertEquals(82.5, upWeight?.suggestedWeightKg ?: 0.0, 0.01)
+        assertEquals(8, upWeight?.suggestedReps)
+
+        val maxed = WorkoutSession(
+            id = "s-max",
+            title = "Peito",
+            category = WorkoutCategory.STRENGTH,
+            startedAtEpochMs = 3_000L,
+            finishedAtEpochMs = 4_000L,
+            exercises = listOf(
+                SessionExercise(
+                    id = "se-2",
+                    sessionId = "s-max",
+                    exerciseId = "bench",
+                    exerciseNameSnapshot = "Supino",
+                    trackingTypeSnapshot = TrackingType.WEIGHT_REPS,
+                    muscleGroupSnapshot = MuscleGroup.CHEST,
+                    orderIndex = 0,
+                    sets = listOf(
+                        SessionSet("2", "se-2", 0, SetType.WORKING, weightKg = 82.5, reps = 8, effortType = EffortType.RPE, effortValue = 9.5, isCompleted = true),
+                    ),
+                ),
+            ),
+        )
+        val consolidate = WorkoutCalculators.computeProgressionSuggestion(listOf(hitTop, maxed), "bench", TrackingType.WEIGHT_REPS, "8-10")
+        assertEquals(82.5, consolidate?.suggestedWeightKg ?: 0.0, 0.01)
+        assertEquals(8, consolidate?.suggestedReps)
+
+        val bw = WorkoutSession(
+            id = "s-bw",
+            title = "Calistenia",
+            category = WorkoutCategory.STRENGTH,
+            startedAtEpochMs = 5_000L,
+            finishedAtEpochMs = 6_000L,
+            exercises = listOf(
+                SessionExercise(
+                    id = "se-3",
+                    sessionId = "s-bw",
+                    exerciseId = "pullup",
+                    exerciseNameSnapshot = "Barra fixa",
+                    trackingTypeSnapshot = TrackingType.BODYWEIGHT_REPS,
+                    muscleGroupSnapshot = MuscleGroup.BACK,
+                    orderIndex = 0,
+                    sets = listOf(
+                        SessionSet("3", "se-3", 0, SetType.WORKING, reps = 9, isCompleted = true),
+                    ),
+                ),
+            ),
+        )
+        val bwSug = WorkoutCalculators.computeProgressionSuggestion(listOf(bw), "pullup", TrackingType.BODYWEIGHT_REPS)
+        assertNull(bwSug?.suggestedWeightKg)
+        assertEquals(10, bwSug?.suggestedReps)
+    }
+
+    @Test
+    fun `computeBarbellPlates calculates symmetric plates and remainders cleanly`() {
+        val exact = WorkoutCalculators.computeBarbellPlates(targetWeightKg = 100.0, barWeightKg = 20.0)
+        assertEquals(100.0, exact.achievedWeightKg, 0.01)
+        assertEquals(listOf(25.0, 15.0), exact.perSidePlatesKg)
+        assertEquals(0.0, exact.remainderKg, 0.01)
+
+        val odd = WorkoutCalculators.computeBarbellPlates(targetWeightKg = 66.0, barWeightKg = 20.0)
+        assertEquals(65.0, odd.achievedWeightKg, 0.01)
+        assertEquals(listOf(20.0, 2.5), odd.perSidePlatesKg)
+        assertEquals(1.0, odd.remainderKg, 0.01)
+    }
+
+    @Test
+    fun `computeConsistencySummary tracks trained days, checkin dots, and weekly goal streaks`() {
+        fun sessionOn(day: LocalDate, linkedCheckin: String? = null): WorkoutSession {
+            val epochMs = day.atTime(10, 0).toInstant(ZoneOffset.UTC).toEpochMilli()
+            return WorkoutSession(
+                id = "ses_${day}",
+                title = "Treino",
+                category = WorkoutCategory.STRENGTH,
+                startedAtEpochMs = epochMs - 3_600_000L,
+                finishedAtEpochMs = epochMs,
+                linkedCheckinId = linkedCheckin,
+            )
+        }
+        val sessions = listOf(
+            // Semana 1 (2026-11-30..2026-12-06): 2 dias -> meta 2 batida
+            sessionOn(LocalDate.of(2026, 12, 1), linkedCheckin = "chk-1"),
+            sessionOn(LocalDate.of(2026, 12, 3)),
+            // Semana 2 (2026-12-07..2026-12-13): 2 dias -> meta 2 batida (ofensiva = 2)
+            sessionOn(LocalDate.of(2026, 12, 8), linkedCheckin = "chk-2"),
+            sessionOn(LocalDate.of(2026, 12, 10)),
+        )
+        val summary = WorkoutCalculators.computeConsistencySummary(
+            sessions = sessions,
+            month = YearMonth.of(2026, 12),
+            weeklyGoal = 2,
+            today = LocalDate.of(2026, 12, 10),
+            zoneId = ZoneOffset.UTC,
+        )
+        assertEquals(4, summary.trainedDaysInMonth.size)
+        assertEquals(setOf(LocalDate.of(2026, 12, 1), LocalDate.of(2026, 12, 8)), summary.syncedCheckinDaysInMonth)
+        assertEquals(2, summary.workoutsThisWeek)
+        assertEquals(2, summary.currentWeekStreak)
+        assertEquals(2, summary.bestWeekStreak)
     }
 }

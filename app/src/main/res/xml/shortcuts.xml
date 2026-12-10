@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="shortcut_free_workout"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_play"
+        android:shortcutShortLabel="@string/shortcut_free_short"
+        android:shortcutLongLabel="@string/shortcut_free_long">
+        <intent
+            android:action="com.abacatudo.fit.action.START_FREE_WORKOUT"
+            android:targetClass="com.abacatudo.fit.MainActivity"
+            android:targetPackage="com.abacatudo.fit" />
+    </shortcut>
+</shortcuts>

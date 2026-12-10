@@ -22,13 +22,11 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.outlined.Checklist
 import androidx.compose.material.icons.outlined.CloudDone
-import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.CloudUpload
 import androidx.compose.material.icons.outlined.FolderZip
+import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.WarningAmber
-import androidx.compose.material.icons.outlined.Wifi
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -78,6 +76,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.time.LocalDate
@@ -120,9 +119,8 @@ class BackupSettingsViewModel(
         viewModelScope.launch { cloudBackupCoordinator.refreshRemoteSummary() }
     }
 
-    fun setAutoBackupWifi(enabled: Boolean) = viewModelScope.launch {
-        preferencesStore.setAutoBackupWifiEnabled(enabled)
-        if (enabled) cloudBackupCoordinator.triggerAutoBackupOnAppOpen()
+    fun setLocalZipBackupEnabled(enabled: Boolean) = viewModelScope.launch {
+        preferencesStore.setLocalZipBackupEnabled(enabled)
     }
 
     fun setBackupWorkouts(enabled: Boolean) = viewModelScope.launch {
@@ -172,7 +170,16 @@ class BackupSettingsViewModel(
             if (out == null) {
                 message.value = "Não foi possível abrir o destino do backup."
             } else {
-                val res = out.use { zipBackupManager.exportZipToStream(it) }
+                val prefs = preferencesStore.preferencesFlow.first()
+                val res = out.use {
+                    zipBackupManager.exportZipToStream(
+                        outputStream = it,
+                        includeWorkouts = prefs.backupWorkoutsEnabled,
+                        includeCheckins = prefs.backupCheckinsEnabled,
+                        includeBodyEvolution = prefs.backupBodyEvolutionEnabled,
+                        includeVideos = prefs.includeVideosInCloudBackup,
+                    )
+                }
                 res.onSuccess {
                     message.value = "Backup .zip exportado (${it.sessionsCount} treino(s), ${it.mediaFilesCount} mídia(s))."
                 }.onFailure {
@@ -223,7 +230,7 @@ fun BackupSettingsScreen(
     var pendingRestoreZipUri by remember { mutableStateOf<Uri?>(null) }
     var confirmCloudRestore by remember { mutableStateOf(false) }
 
-    val anyCategoryEnabled = prefs.backupWorkoutsEnabled ||
+    val anyLocalCategoryEnabled = prefs.backupWorkoutsEnabled ||
         prefs.backupCheckinsEnabled ||
         prefs.backupBodyEvolutionEnabled
 
@@ -283,7 +290,6 @@ fun BackupSettingsScreen(
                 } else {
                     "–"
                 }
-                val isActive = prefs.autoBackupWifiEnabled && anyCategoryEnabled
 
                 FitCard {
                     Box(
@@ -310,21 +316,19 @@ fun BackupSettingsScreen(
                                     modifier = Modifier
                                         .size(44.dp)
                                         .clip(RoundedCornerShape(12.dp))
-                                        .background(
-                                            if (isActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
-                                        ),
+                                        .background(MaterialTheme.colorScheme.primary),
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     Icon(
-                                        imageVector = if (isActive) Icons.Outlined.CloudDone else Icons.Outlined.CloudOff,
+                                        imageVector = Icons.Outlined.CloudDone,
                                         contentDescription = null,
-                                        tint = if (isActive) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        tint = MaterialTheme.colorScheme.onPrimary,
                                         modifier = Modifier.size(22.dp),
                                     )
                                 }
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = if (isActive) "Automático no Wi-Fi ativo" else "Backup automático pausado",
+                                        text = "Backup na nuvem permanente",
                                         style = MaterialTheme.typography.titleMedium,
                                         fontWeight = FontWeight.Bold,
                                     )
@@ -335,7 +339,30 @@ fun BackupSettingsScreen(
                                     )
                                 }
                                 FitPillBadge(
-                                    text = if (lastAt != null) lastAt.take(10) else "Aguardando 1º envio",
+                                    text = if (lastAt != null) lastAt.take(10) else "Wi-Fi ativo",
+                                )
+                            }
+
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.08f))
+                                    .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.18f), RoundedCornerShape(12.dp))
+                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Icon(
+                                    Icons.Outlined.Lock,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Text(
+                                    text = "Treinos, check-ins, evolução e vídeos (≤ 25 MB) protegidos automaticamente no Wi-Fi e em 2º plano.",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary,
                                 )
                             }
 
@@ -426,73 +453,6 @@ fun BackupSettingsScreen(
                 }
             }
 
-            // Interruptor Wi-Fi automático
-            item {
-                FitCard {
-                    Column(
-                        modifier = Modifier.padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        FitSectionHeader(
-                            icon = Icons.Outlined.Wifi,
-                            title = "Backup automático por Wi-Fi",
-                            subtitle = "Envia alterações ao abrir, treinar e registrar evolução",
-                            trailing = {
-                                Switch(
-                                    checked = prefs.autoBackupWifiEnabled,
-                                    onCheckedChange = viewModel::setAutoBackupWifi,
-                                )
-                            },
-                        )
-                    }
-                }
-            }
-
-            // Categorias do backup
-            item {
-                FitCard {
-                    Column(
-                        modifier = Modifier.padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        FitSectionHeader(
-                            icon = Icons.Outlined.Checklist,
-                            title = "O que incluir no backup",
-                            subtitle = "Tudo ativado por padrão",
-                        )
-
-                        CategoryToggleRow(
-                            title = "Treinos e fichas",
-                            subtitle = "Sessões, séries, cargas, fichas, exercícios personalizados e mídias.",
-                            checked = prefs.backupWorkoutsEnabled,
-                            onCheckedChange = viewModel::setBackupWorkouts,
-                        )
-                        HorizontalDivider(color = extras.cardBorderColor)
-                        CategoryToggleRow(
-                            title = "Check-ins e fotos",
-                            subtitle = "Registros de check-in e fotos capturadas ao finalizar treinos.",
-                            checked = prefs.backupCheckinsEnabled,
-                            onCheckedChange = viewModel::setBackupCheckins,
-                        )
-                        HorizontalDivider(color = extras.cardBorderColor)
-                        CategoryToggleRow(
-                            title = "Evolução corporal",
-                            subtitle = "Peso, medidas corporais e fotos de progresso.",
-                            checked = prefs.backupBodyEvolutionEnabled,
-                            onCheckedChange = viewModel::setBackupBodyEvolution,
-                        )
-                        HorizontalDivider(color = extras.cardBorderColor)
-                        CategoryToggleRow(
-                            title = "Vídeos anexados (≤ 25 MB)",
-                            subtitle = "Inclui vídeos curtos dos exercícios no envio para a nuvem.",
-                            checked = prefs.includeVideosInCloudBackup,
-                            enabled = prefs.backupWorkoutsEnabled,
-                            onCheckedChange = viewModel::setIncludeVideos,
-                        )
-                    }
-                }
-            }
-
             // Ações na nuvem (Supabase)
             item {
                 FitCard {
@@ -505,14 +465,14 @@ fun BackupSettingsScreen(
                             title = "Nuvem (Supabase)",
                         )
                         Text(
-                            text = "O backup manual também funciona pelos dados móveis e envia apenas as categorias ativadas acima.",
+                            text = "Todas as sessões, fichas, check-ins com fotos, evolução corporal e vídeos curtos são sincronizados permanentemente. Use o backup manual caso esteja fora do Wi-Fi.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Button(
                                 onClick = viewModel::runManualCloudBackup,
-                                enabled = state.authSession != null && !cloud.isRunning && anyCategoryEnabled,
+                                enabled = state.authSession != null && !cloud.isRunning,
                                 shape = RoundedCornerShape(12.dp),
                                 modifier = Modifier.weight(1f),
                             ) { Text("Fazer backup agora") }
@@ -527,7 +487,7 @@ fun BackupSettingsScreen(
                 }
             }
 
-            // Backup completo local (.zip)
+            // Backup local (.zip) selecionável (não consome armazenamento enquanto desativado)
             item {
                 FitCard {
                     Column(
@@ -536,26 +496,78 @@ fun BackupSettingsScreen(
                     ) {
                         FitSectionHeader(
                             icon = Icons.Outlined.FolderZip,
-                            title = "Backup completo local (.zip)",
+                            title = "Backup local (.zip)",
+                            subtitle = "Opcional · desativado por padrão para poupar espaço",
+                            trailing = {
+                                Switch(
+                                    checked = prefs.localZipBackupEnabled,
+                                    onCheckedChange = viewModel::setLocalZipBackupEnabled,
+                                )
+                            },
                         )
-                        Text(
-                            text = "Exporta um arquivo único com todos os treinos, fichas, fotos de check-in e evolução corporal para guardar offline.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            FilledTonalButton(
-                                onClick = { exportZipLauncher.launch("abacatudo-fit-backup-${LocalDate.now()}.zip") },
-                                enabled = !state.isBusy,
-                                shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier.weight(1f),
-                            ) { Text("Exportar .zip") }
-                            OutlinedButton(
+
+                        if (prefs.localZipBackupEnabled) {
+                            HorizontalDivider(color = extras.cardBorderColor)
+                            Text(
+                                text = "O que incluir ao exportar o arquivo .zip:",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            CategoryToggleRow(
+                                title = "Treinos e fichas",
+                                subtitle = "Sessões, séries, cargas, fichas, exercícios personalizados e mídias.",
+                                checked = prefs.backupWorkoutsEnabled,
+                                onCheckedChange = viewModel::setBackupWorkouts,
+                            )
+                            HorizontalDivider(color = extras.cardBorderColor)
+                            CategoryToggleRow(
+                                title = "Check-ins e fotos",
+                                subtitle = "Registros de check-in e fotos capturadas ao finalizar treinos.",
+                                checked = prefs.backupCheckinsEnabled,
+                                onCheckedChange = viewModel::setBackupCheckins,
+                            )
+                            HorizontalDivider(color = extras.cardBorderColor)
+                            CategoryToggleRow(
+                                title = "Evolução corporal",
+                                subtitle = "Peso, medidas corporais e fotos de progresso.",
+                                checked = prefs.backupBodyEvolutionEnabled,
+                                onCheckedChange = viewModel::setBackupBodyEvolution,
+                            )
+                            HorizontalDivider(color = extras.cardBorderColor)
+                            CategoryToggleRow(
+                                title = "Vídeos anexados (≤ 25 MB)",
+                                subtitle = "Inclui vídeos curtos dos exercícios no arquivo .zip.",
+                                checked = prefs.includeVideosInCloudBackup,
+                                enabled = prefs.backupWorkoutsEnabled,
+                                onCheckedChange = viewModel::setIncludeVideos,
+                            )
+
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                FilledTonalButton(
+                                    onClick = { exportZipLauncher.launch("abacatudo-fit-backup-${LocalDate.now()}.zip") },
+                                    enabled = !state.isBusy && anyLocalCategoryEnabled,
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier.weight(1f),
+                                ) { Text("Exportar .zip") }
+                                OutlinedButton(
+                                    onClick = { importZipLauncher.launch(arrayOf("application/zip", "application/octet-stream", "*/*")) },
+                                    enabled = !state.isBusy,
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier.weight(1f),
+                                ) { Text("Restaurar .zip") }
+                            }
+                        } else {
+                            Text(
+                                text = "Com o backup na nuvem permanente, você não precisa guardar arquivos .zip no celular e evita perdas em atualizações ou formatações. Ative acima apenas se quiser exportar uma cópia offline.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            TextButton(
                                 onClick = { importZipLauncher.launch(arrayOf("application/zip", "application/octet-stream", "*/*")) },
                                 enabled = !state.isBusy,
-                                shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier.weight(1f),
-                            ) { Text("Restaurar .zip") }
+                            ) {
+                                Text("Restaurar um arquivo .zip existente")
+                            }
                         }
                     }
                 }

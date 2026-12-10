@@ -1,4 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Abacatudo Fit</string>
+    <string name="shortcut_free_short">Treino livre</string>
+    <string name="shortcut_free_long">Iniciar treino livre</string>
+    <string name="widget_description">Atalho rápido para iniciar treinos e ver sua meta semanal do Abacatudo Fit</string>
 </resources>
