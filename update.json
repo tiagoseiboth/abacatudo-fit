@@ -1,17 +1,14 @@
 {
-  "versionCode": 5,
-  "versionName": "1.2.0",
-  "tag": "v1.2.0",
-  "publishedAt": "2026-12-10T18:13:26Z",
-  "apkUrl": "https://github.com/tiagoseiboth/abacatudo-fit/releases/download/v1.2.0/abacatudo-fit-v1.2.0.apk",
-  "apkSizeBytes": 16033530,
-  "apkSha256": "df1d8a425c47685b994b48d9353b5ecd9e48bc73c551ea6f0e02dc38a58a551e",
-  "releaseUrl": "https://github.com/tiagoseiboth/abacatudo-fit/releases/tag/v1.2.0",
+  "versionCode": 6,
+  "versionName": "1.2.1",
+  "tag": "v1.2.1",
+  "publishedAt": "2026-12-12T23:13:14Z",
+  "apkUrl": "https://github.com/tiagoseiboth/abacatudo-fit/releases/download/v1.2.1/abacatudo-fit-v1.2.1.apk",
+  "apkSizeBytes": 16049914,
+  "apkSha256": "1e2d7cc60d8b3ecf156c12694635923ae2c18d5732f8001839d01a645ecffcb3",
+  "releaseUrl": "https://github.com/tiagoseiboth/abacatudo-fit/releases/tag/v1.2.1",
   "changelog": [
-    "Nova aba Amigos compartilhada com o Abacatudo Receitas e os mesmos grupos privados já existentes.",
-    "Feed de Treinos entre grupos com modalidade, selo de cardio, duração, foto em tela cheia e detalhamento completo de exercícios/séries.",
-    "Acompanhamento nutricional dos amigos que usam o Abacatudo Receitas (calorias, proteínas, água, aderência e refeições detalhadas).",
-    "Tela completa de Grupos com Feed, Cutucar amigos, Desafios, Ranking (Treino/Dieta), Chamar GymBro e gerenciamento de participantes.",
-    "Sincronização ao vivo via Supabase Realtime, indicador de pendências na barra inferior e cache local offline."
+    "Visualização em tela cheia para fotos de progresso corporal sem precisar comparar duas fotos lado a lado.",
+    "Suporte a zoom por pinça ou toque duplo, navegação entre fotos em tela cheia e abertura direta pelo toque na foto ou botão Tela cheia."
   ]
 }

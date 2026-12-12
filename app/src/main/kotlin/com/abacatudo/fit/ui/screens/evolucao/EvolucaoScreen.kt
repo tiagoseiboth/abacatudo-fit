@@ -41,9 +41,11 @@ import androidx.compose.material.icons.outlined.Compare
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.EditCalendar
 import androidx.compose.material.icons.outlined.EmojiEvents
+import androidx.compose.material.icons.outlined.Fullscreen
 import androidx.compose.material.icons.outlined.MonitorWeight
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -246,6 +248,7 @@ fun EvolucaoScreen(
     var showPhotoDialog by remember { mutableStateOf(false) }
     var compareSelection by remember { mutableStateOf<List<ProgressPhoto>>(emptyList()) }
     var showCompareDialog by remember { mutableStateOf(false) }
+    var fullScreenPhotoId by remember { mutableStateOf<String?>(null) }
     var deleteSessionTarget by remember { mutableStateOf<WorkoutSession?>(null) }
     var calendarMonth by remember { mutableStateOf(YearMonth.now()) }
     var showGoalDialog by remember { mutableStateOf(false) }
@@ -633,7 +636,7 @@ fun EvolucaoScreen(
                         }
                     }
 
-                    if (state.progressPhotos.size >= 2) {
+                    if (state.progressPhotos.isNotEmpty()) {
                         item {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -645,14 +648,16 @@ fun EvolucaoScreen(
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.Bold,
                                 )
-                                OutlinedButton(
-                                    onClick = { showCompareDialog = true },
-                                    enabled = compareSelection.size == 2,
-                                    shape = RoundedCornerShape(12.dp),
-                                ) {
-                                    Icon(Icons.Outlined.Compare, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    Spacer(Modifier.width(4.dp))
-                                    Text("Comparar (${compareSelection.size}/2)")
+                                if (state.progressPhotos.size >= 2) {
+                                    OutlinedButton(
+                                        onClick = { showCompareDialog = true },
+                                        enabled = compareSelection.size == 2,
+                                        shape = RoundedCornerShape(12.dp),
+                                    ) {
+                                        Icon(Icons.Outlined.Compare, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("Comparar (${compareSelection.size}/2)")
+                                    }
                                 }
                             }
                         }
@@ -661,6 +666,7 @@ fun EvolucaoScreen(
                     items(state.progressPhotos, key = { it.id }) { photo ->
                         val selected = photo in compareSelection
                         FitCard(
+                            onClick = { fullScreenPhotoId = photo.id },
                             borderColor = if (selected) MaterialTheme.colorScheme.primary else com.abacatudo.fit.ui.theme.LocalAbacatudoFitColors.current.cardBorderColor,
                             borderWidth = if (selected) 2.dp else 1.dp,
                         ) {
@@ -669,9 +675,7 @@ fun EvolucaoScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
-                                LocalPhotoImage(
-                                    file = mediaStore.resolveSafeRelativeFile(photo.relativePath),
-                                    contentDescription = photo.poseTag.labelPtBr,
+                                Box(
                                     modifier = Modifier
                                         .size(82.dp)
                                         .clip(RoundedCornerShape(14.dp))
@@ -681,8 +685,31 @@ fun EvolucaoScreen(
                                             } else {
                                                 Modifier
                                             },
-                                        ),
-                                )
+                                        )
+                                        .clickable { fullScreenPhotoId = photo.id },
+                                ) {
+                                    LocalPhotoImage(
+                                        file = mediaStore.resolveSafeRelativeFile(photo.relativePath),
+                                        contentDescription = photo.poseTag.labelPtBr,
+                                        modifier = Modifier.fillMaxSize(),
+                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.BottomEnd)
+                                            .padding(5.dp)
+                                            .size(22.dp)
+                                            .clip(CircleShape)
+                                            .background(Color.Black.copy(alpha = 0.58f)),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.Fullscreen,
+                                            contentDescription = "Ver em tela cheia",
+                                            tint = Color.White,
+                                            modifier = Modifier.size(14.dp),
+                                        )
+                                    }
+                                }
                                 Column(
                                     modifier = Modifier.weight(1f),
                                     verticalArrangement = Arrangement.spacedBy(5.dp),
@@ -705,20 +732,47 @@ fun EvolucaoScreen(
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         )
                                     }
-                                    FilterChip(
-                                        selected = selected,
-                                        onClick = {
-                                            compareSelection = when {
-                                                selected -> compareSelection - photo
-                                                compareSelection.size >= 2 -> listOf(compareSelection.last(), photo)
-                                                else -> compareSelection + photo
-                                            }
-                                        },
-                                        shape = RoundedCornerShape(999.dp),
-                                        label = { Text(if (selected) "Selecionada" else "Comparar") },
-                                    )
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                                    ) {
+                                        AssistChip(
+                                            onClick = { fullScreenPhotoId = photo.id },
+                                            shape = RoundedCornerShape(999.dp),
+                                            leadingIcon = {
+                                                Icon(
+                                                    imageVector = Icons.Outlined.Fullscreen,
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(16.dp),
+                                                )
+                                            },
+                                            label = { Text("Tela cheia") },
+                                        )
+                                        if (state.progressPhotos.size >= 2) {
+                                            FilterChip(
+                                                selected = selected,
+                                                onClick = {
+                                                    compareSelection = when {
+                                                        selected -> compareSelection - photo
+                                                        compareSelection.size >= 2 -> listOf(compareSelection.last(), photo)
+                                                        else -> compareSelection + photo
+                                                    }
+                                                },
+                                                shape = RoundedCornerShape(999.dp),
+                                                label = { Text(if (selected) "Selecionada" else "Comparar") },
+                                            )
+                                        }
+                                    }
                                 }
-                                IconButton(onClick = { viewModel.deleteProgressPhoto(photo) }) {
+                                IconButton(
+                                    onClick = {
+                                        compareSelection = compareSelection.filterNot { it.id == photo.id }
+                                        if (fullScreenPhotoId == photo.id) {
+                                            fullScreenPhotoId = null
+                                        }
+                                        viewModel.deleteProgressPhoto(photo)
+                                    },
+                                ) {
                                     Icon(Icons.Outlined.DeleteOutline, contentDescription = "Excluir", tint = MaterialTheme.colorScheme.error)
                                 }
                             }
@@ -811,6 +865,7 @@ fun EvolucaoScreen(
                             LocalPhotoImage(
                                 file = mediaStore.resolveSafeRelativeFile(p.relativePath),
                                 contentDescription = p.poseTag.labelPtBr,
+                                onClick = { fullScreenPhotoId = p.id },
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(190.dp)
@@ -824,6 +879,15 @@ fun EvolucaoScreen(
                 }
             },
             confirmButton = { TextButton(onClick = { showCompareDialog = false }) { Text("Fechar") } },
+        )
+    }
+
+    fullScreenPhotoId?.let { targetId ->
+        FullScreenProgressPhotoDialog(
+            photos = state.progressPhotos,
+            initialPhotoId = targetId,
+            mediaStore = mediaStore,
+            onDismiss = { fullScreenPhotoId = null },
         )
     }
 

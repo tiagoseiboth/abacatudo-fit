@@ -389,9 +389,11 @@ fun LocalPhotoImage(
     contentDescription: String,
     modifier: Modifier = Modifier,
     maxPx: Int = 900,
+    contentScale: ContentScale = ContentScale.Crop,
+    backgroundColor: Color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
     onClick: (() -> Unit)? = null,
 ) {
-    val bitmap by produceState<ImageBitmap?>(initialValue = null, file?.absolutePath, file?.lastModified()) {
+    val bitmap by produceState<ImageBitmap?>(initialValue = null, file?.absolutePath, file?.lastModified(), maxPx) {
         value = withContext(Dispatchers.IO) {
             if (file == null || !file.exists()) return@withContext null
             runCatching {
@@ -409,7 +411,7 @@ fun LocalPhotoImage(
 
     Box(
         modifier = modifier
-            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f))
+            .background(backgroundColor)
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
         contentAlignment = Alignment.Center,
     ) {
@@ -418,7 +420,7 @@ fun LocalPhotoImage(
             Image(
                 bitmap = bmp,
                 contentDescription = contentDescription,
-                contentScale = ContentScale.Crop,
+                contentScale = contentScale,
                 modifier = Modifier.fillMaxSize(),
             )
         } else {

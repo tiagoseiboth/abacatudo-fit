@@ -67,8 +67,8 @@ android {
     applicationId = "com.abacatudo.fit"
     minSdk = 26
     targetSdk = 37
-    versionCode = 5
-    versionName = "1.2.0"
+    versionCode = 6
+    versionName = "1.2.1"
     buildConfigField("String", "GITHUB_REPO_OWNER", "\"$githubOwner\"")
     buildConfigField("String", "GITHUB_REPO_NAME", "\"$githubRepo\"")
     buildConfigField("String", "SUPABASE_URL", "\"$supabaseUrl\"")
