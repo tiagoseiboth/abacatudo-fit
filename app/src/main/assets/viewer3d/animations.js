@@ -21,10 +21,37 @@ function lerpVec3(a, b, t) {
   ];
 }
 
+function lerpIkEndpoint(ea, eb, t) {
+  if (!ea && !eb) return null;
+  if (!ea) return eb;
+  if (!eb) return ea;
+  const out = { ...ea };
+  if (ea.pos && eb.pos) out.pos = lerpVec3(ea.pos, eb.pos, t);
+  if (ea.pole && eb.pole) out.pole = lerpVec3(ea.pole, eb.pole, t);
+  if (ea.anklePos && eb.anklePos) out.anklePos = lerpVec3(ea.anklePos, eb.anklePos, t);
+  if (ea.handAxis && eb.handAxis) out.handAxis = lerpVec3(ea.handAxis, eb.handAxis, t);
+  if (ea.forward && eb.forward) out.forward = lerpVec3(ea.forward, eb.forward, t);
+  return out;
+}
+
+function lerpIkMap(ma, mb, t) {
+  if (!ma && !mb) return null;
+  const a = ma || mb;
+  const b = mb || ma;
+  return {
+    L: lerpIkEndpoint(a.L, b.L, t),
+    R: lerpIkEndpoint(a.R, b.R, t),
+  };
+}
+
 export function smoothEase(t) {
   const x = Math.max(0, Math.min(1, t));
   return x * x * (3 - 2 * x);
 }
+
+const STRING_OR_BOOL_POSE_KEYS = new Set([
+  'mocapId', 'gripMode', 'floorRef', 'forceGripMode', 'footFlat',
+]);
 
 export function interpolatePose(poseA = {}, poseB = {}, rawT) {
   const t = smoothEase(rawT);
@@ -33,8 +60,16 @@ export function interpolatePose(poseA = {}, poseB = {}, rawT) {
   for (const k of keys) {
     const va = poseA[k];
     const vb = poseB[k];
-    if (k === 'rootPos') {
+    if (STRING_OR_BOOL_POSE_KEYS.has(k)) {
+      out[k] = rawT < 0.5 ? (va ?? vb) : (vb ?? va);
+    } else if (k === 'ikFeet' || k === 'ikHands' || k === 'ikKnees') {
+      out[k] = lerpIkMap(va, vb, t);
+    } else if (k === 'rootPos') {
       out[k] = lerpVec3(va || [0, 0, 0], vb || [0, 0, 0], t);
+    } else if (k === 'mocapPhase') {
+      out[k] = lerpVal(va ?? 0, vb ?? 0, rawT);
+    } else if (k === 'fingerCurl') {
+      out[k] = lerpVal(va ?? 0, vb ?? 0, t);
     } else {
       const def = k === 'shoulderAbd' ? 10 : (k === 'elbowFlex' ? 10 : (k === 'hipAbd' ? 4 : (k === 'kneeFlex' ? 4 : 0)));
       out[k] = lerpPairOrNum(va ?? def, vb ?? def, t);
@@ -177,14 +212,22 @@ export const ANIMATION_SPECS = {
     equipment: { kind: 'bench_flat', handProp: 'barbell' },
     trailBone: 'barMid',
     startPose: {
-      bodyPitch: -90, spineFlex: -4,
-      shoulderFlex: 86, shoulderAbd: 18, shoulderRot: 4, elbowFlex: 6, forearmTwist: -90,
+      bodyPitch: -90, spineFlex: -4, gripMode: 'bar_locked', fingerCurl: 0.92,
+      shoulderFlex: 86, shoulderAbd: 18, shoulderRot: 4, elbowFlex: 6,
       hipFlex: -8, hipAbd: 20, kneeFlex: 88, ankleFlex: -4,
+      ikFeet: {
+        L: { pos: [0.25, 0.0, 0.34], pole: [0.28, 0.45, 0.65] },
+        R: { pos: [-0.25, 0.0, 0.34], pole: [-0.28, 0.45, 0.65] },
+      },
     },
     peakPose: {
-      bodyPitch: -90, spineFlex: -8,
-      shoulderFlex: 4, shoulderAbd: 60, shoulderRot: 2, elbowFlex: 98, forearmTwist: -90,
+      bodyPitch: -90, spineFlex: -8, gripMode: 'bar_locked', fingerCurl: 0.92,
+      shoulderFlex: 4, shoulderAbd: 60, shoulderRot: 2, elbowFlex: 98,
       hipFlex: -8, hipAbd: 20, kneeFlex: 88, ankleFlex: -4,
+      ikFeet: {
+        L: { pos: [0.25, 0.0, 0.34], pole: [0.28, 0.45, 0.65] },
+        R: { pos: [-0.25, 0.0, 0.34], pole: [-0.28, 0.45, 0.65] },
+      },
     },
     startLabel: 'Braços estendidos',
     peakLabel: 'Barra na linha do peitoral (45°)',
@@ -243,17 +286,17 @@ export const ANIMATION_SPECS = {
     defaultPreset: 'iso',
     durationSec: 2.6,
     groundMode: 'bench_seated',
-    equipment: { kind: 'machine_seat' },
+    equipment: { kind: 'machine_seat', chestHandles: true },
     trailBone: 'handR',
     startPose: {
-      bodyPitch: -6,
-      shoulderFlex: 40, shoulderAbd: 52, shoulderRot: -12, elbowFlex: 95, forearmTwist: -90,
-      hipFlex: 84, hipAbd: 10, kneeFlex: 84,
+      bodyPitch: -6, gripMode: 'pronated', fingerCurl: 0.88,
+      shoulderFlex: 40, shoulderAbd: 52, shoulderRot: -12, elbowFlex: 95,
+      hipFlex: 88, hipAbd: 10, kneeFlex: 88,
     },
     peakPose: {
-      bodyPitch: -6,
-      shoulderFlex: 88, shoulderAbd: 14, shoulderRot: 0, elbowFlex: 12, forearmTwist: -90,
-      hipFlex: 84, hipAbd: 10, kneeFlex: 84,
+      bodyPitch: -6, gripMode: 'pronated', fingerCurl: 0.88,
+      shoulderFlex: 88, shoulderAbd: 14, shoulderRot: 0, elbowFlex: 12,
+      hipFlex: 88, hipAbd: 10, kneeFlex: 88,
     },
     startLabel: 'Pré-alongamento',
     peakLabel: 'Contração frontal',
@@ -315,14 +358,20 @@ export const ANIMATION_SPECS = {
     equipment: { kind: 'mat' },
     trailBone: 'pelvis',
     startPose: {
-      bodyPitch: 68, spineFlex: 0,
-      shoulderFlex: 74, shoulderAbd: 18, elbowFlex: 8, forearmTwist: -90, wristFlex: 68,
-      hipFlex: 4, hipAbd: 6, kneeFlex: 4, ankleFlex: 58,
+      rootPos: [0, -0.50, -0.16], bodyPitch: 68, spineFlex: 0, gripMode: 'flat_floor', fingerCurl: 0.0,
+      hipFlex: 2, hipAbd: 6, kneeFlex: 4, ankleFlex: 58,
+      ikHands: {
+        L: { pos: [0.22, 0.035, 0.42], pole: [0.26, 0.25, 0.12], targetIsWrist: true },
+        R: { pos: [-0.22, 0.035, 0.42], pole: [-0.26, 0.25, 0.12], targetIsWrist: true },
+      },
     },
     peakPose: {
-      bodyPitch: 82, spineFlex: 0,
-      shoulderFlex: 16, shoulderAbd: 48, elbowFlex: 92, forearmTwist: -90, wristFlex: 75,
-      hipFlex: 4, hipAbd: 6, kneeFlex: 4, ankleFlex: 58,
+      rootPos: [0, -0.68, -0.16], bodyPitch: 82, spineFlex: 0, gripMode: 'flat_floor', fingerCurl: 0.0,
+      hipFlex: 2, hipAbd: 6, kneeFlex: 4, ankleFlex: 58,
+      ikHands: {
+        L: { pos: [0.22, 0.035, 0.42], pole: [0.28, 0.25, 0.12], targetIsWrist: true },
+        R: { pos: [-0.22, 0.035, 0.42], pole: [-0.28, 0.25, 0.12], targetIsWrist: true },
+      },
     },
     startLabel: 'Prancha alta',
     peakLabel: 'Peito próximo ao solo',
@@ -387,14 +436,22 @@ export const ANIMATION_SPECS = {
     equipment: { kind: 'none', handProp: 'barbell' },
     trailBone: 'barMid',
     startPose: {
-      bodyPitch: 48, spineFlex: 0,
-      shoulderFlex: 48, shoulderAbd: 14, elbowFlex: 10, forearmTwist: -90,
+      bodyPitch: 48, spineFlex: 0, gripMode: 'bar_locked', fingerCurl: 0.88,
+      shoulderFlex: 48, shoulderAbd: 14, elbowFlex: 10,
       hipFlex: 54, hipAbd: 8, kneeFlex: 22, ankleFlex: 12,
+      ikFeet: {
+        L: { pos: [0.16, 0.0, 0.04], pole: [0.18, 0.45, 0.45] },
+        R: { pos: [-0.16, 0.0, 0.04], pole: [-0.18, 0.45, 0.45] },
+      },
     },
     peakPose: {
-      bodyPitch: 46, spineFlex: -4,
-      shoulderFlex: -22, shoulderAbd: 26, elbowFlex: 104, forearmTwist: -90,
+      bodyPitch: 46, spineFlex: -4, gripMode: 'bar_locked', fingerCurl: 0.88,
+      shoulderFlex: -22, shoulderAbd: 26, elbowFlex: 104,
       hipFlex: 54, hipAbd: 8, kneeFlex: 22, ankleFlex: 12,
+      ikFeet: {
+        L: { pos: [0.16, 0.0, 0.04], pole: [0.18, 0.45, 0.45] },
+        R: { pos: [-0.16, 0.0, 0.04], pole: [-0.18, 0.45, 0.45] },
+      },
     },
     startLabel: 'Braços estendidos abaixo',
     peakLabel: 'Barra no abdômen',
@@ -407,17 +464,29 @@ export const ANIMATION_SPECS = {
     defaultPreset: 'iso',
     durationSec: 2.7,
     groundMode: 'feet',
-    equipment: { kind: 'bench_flat', handProp: 'dumbbell_R' },
+    equipment: { kind: 'bench_flat', benchOffsetX: 0.26, handProp: 'dumbbell_R' },
     trailBone: 'handR',
     startPose: {
-      bodyPitch: 78, spineFlex: 0,
-      shoulderFlex: [76, 78], shoulderAbd: [10, 12], elbowFlex: [8, 8], forearmTwist: [0, 0],
-      hipFlex: [74, 16], hipAbd: 10, kneeFlex: [92, 16], ankleFlex: [-10, 6],
+      rootPos: [-0.08, -0.06, -0.10], bodyPitch: 74, spineFlex: 0, gripMode: 'neutral', fingerCurl: 0.88,
+      shoulderFlex: [76, 74], shoulderAbd: [10, 10], elbowFlex: [8, 8],
+      hipFlex: [72, 16], hipAbd: 8, kneeFlex: [88, 16],
+      ikKnees: { L: { pos: [0.20, 0.525, -0.34], anklePos: [0.20, 0.515, -0.74] } },
+      ikHands: {
+        L: { pos: [0.22, 0.47, 0.24], pole: [0.26, 0.65, 0.02], targetIsWrist: true },
+        R: { pos: [-0.24, 0.34, 0.22], pole: [-0.30, 0.58, 0.02] },
+      },
+      ikFeet: { R: { pos: [-0.24, 0.0, -0.06], pole: [-0.24, 0.45, 0.35] } },
     },
     peakPose: {
-      bodyPitch: 78, spineFlex: 0, spineTwist: -6,
-      shoulderFlex: [76, -20], shoulderAbd: [10, 18], elbowFlex: [8, 98], forearmTwist: [0, 0],
-      hipFlex: [74, 16], hipAbd: 10, kneeFlex: [92, 16], ankleFlex: [-10, 6],
+      rootPos: [-0.08, -0.06, -0.10], bodyPitch: 74, spineFlex: 0, spineTwist: -6, gripMode: 'neutral', fingerCurl: 0.88,
+      shoulderFlex: [76, -18], shoulderAbd: [10, 18], elbowFlex: [8, 96],
+      hipFlex: [72, 16], hipAbd: 8, kneeFlex: [88, 16],
+      ikKnees: { L: { pos: [0.20, 0.525, -0.34], anklePos: [0.20, 0.515, -0.74] } },
+      ikHands: {
+        L: { pos: [0.22, 0.47, 0.24], pole: [0.26, 0.65, 0.02], targetIsWrist: true },
+        R: { pos: [-0.26, 0.66, 0.02], pole: [-0.32, 0.78, -0.32] },
+      },
+      ikFeet: { R: { pos: [-0.24, 0.0, -0.06], pole: [-0.24, 0.45, 0.35] } },
     },
     startLabel: 'Braço estendido',
     peakLabel: 'Cotovelo alto no quadril',
@@ -479,12 +548,12 @@ export const ANIMATION_SPECS = {
     equipment: { kind: 'cable_high', towerZ: 0.85, cableTarget: 'split' },
     trailBone: 'handR',
     startPose: {
-      bodyPitch: -4,
+      bodyPitch: -4, gripMode: 'neutral', fingerCurl: 0.90,
       shoulderFlex: 88, shoulderAbd: 10, elbowFlex: 14, forearmTwist: 0,
       hipFlex: [16, -12], hipAbd: 8, kneeFlex: [18, 12], ankleFlex: [6, -10],
     },
     peakPose: {
-      bodyPitch: -6,
+      bodyPitch: -6, gripMode: 'neutral', fingerCurl: 0.90,
       shoulderFlex: 58, shoulderAbd: 64, shoulderRot: 10, elbowFlex: 96, forearmTwist: 0,
       hipFlex: [16, -12], hipAbd: 8, kneeFlex: [18, 12], ankleFlex: [6, -10],
     },
@@ -502,14 +571,20 @@ export const ANIMATION_SPECS = {
     equipment: { kind: 'none', handProp: 'barbell' },
     trailBone: 'barMid',
     startPose: {
-      bodyPitch: 56, spineFlex: 0,
-      shoulderFlex: 38, shoulderAbd: 14, elbowFlex: 4, forearmTwist: -90,
-      hipFlex: 96, hipAbd: 10, kneeFlex: 72, ankleFlex: 20,
+      rootPos: [0, -0.36, 0.0], bodyPitch: 46, spineFlex: 0, gripMode: 'bar_locked', fingerCurl: 0.88,
+      shoulderFlex: 32, shoulderAbd: 12, elbowFlex: 4,
+      ikFeet: {
+        L: { pos: [0.16, 0.0, 0.04], pole: [0.18, 0.45, 0.48] },
+        R: { pos: [-0.16, 0.0, 0.04], pole: [-0.18, 0.45, 0.48] },
+      },
     },
     peakPose: {
-      bodyPitch: 0, spineFlex: 0,
-      shoulderFlex: 2, shoulderAbd: 14, elbowFlex: 6, forearmTwist: -90,
-      hipFlex: 0, hipAbd: 8, kneeFlex: 4, ankleFlex: 2,
+      rootPos: [0, -0.02, 0], bodyPitch: 0, spineFlex: 0, gripMode: 'bar_locked', fingerCurl: 0.88,
+      shoulderFlex: 2, shoulderAbd: 12, elbowFlex: 6,
+      ikFeet: {
+        L: { pos: [0.16, 0.0, 0.04], pole: [0.18, 0.45, 0.48] },
+        R: { pos: [-0.16, 0.0, 0.04], pole: [-0.18, 0.45, 0.48] },
+      },
     },
     startLabel: 'Posição de saída (barra baixa)',
     peakLabel: 'Bloqueio ereto',
@@ -574,14 +649,22 @@ export const ANIMATION_SPECS = {
     equipment: { kind: 'none', handProp: 'dumbbells' },
     trailBone: 'handR',
     startPose: {
-      bodyPitch: 4,
-      shoulderFlex: 8, shoulderAbd: 14, elbowFlex: 18, forearmTwist: 0,
-      hipFlex: 6, hipAbd: 8, kneeFlex: 8,
+      bodyPitch: 4, gripMode: 'pronated', fingerCurl: 0.88,
+      shoulderFlex: 8, shoulderAbd: 14, elbowFlex: 16,
+      hipFlex: 4, hipAbd: 8, kneeFlex: 6,
+      ikFeet: {
+        L: { pos: [0.16, 0.0, 0.04], pole: [0.18, 0.45, 0.45] },
+        R: { pos: [-0.16, 0.0, 0.04], pole: [-0.18, 0.45, 0.45] },
+      },
     },
     peakPose: {
-      bodyPitch: 6,
-      shoulderFlex: 18, shoulderAbd: 86, elbowFlex: 20, forearmTwist: -82,
-      hipFlex: 6, hipAbd: 8, kneeFlex: 8,
+      bodyPitch: 6, gripMode: 'pronated', fingerCurl: 0.88,
+      shoulderFlex: 18, shoulderAbd: 84, elbowFlex: 18,
+      hipFlex: 4, hipAbd: 8, kneeFlex: 6,
+      ikFeet: {
+        L: { pos: [0.16, 0.0, 0.04], pole: [0.18, 0.45, 0.45] },
+        R: { pos: [-0.16, 0.0, 0.04], pole: [-0.18, 0.45, 0.45] },
+      },
     },
     startLabel: 'Halteres ao lado',
     peakLabel: 'Altura dos ombros',
@@ -597,14 +680,22 @@ export const ANIMATION_SPECS = {
     equipment: { kind: 'none', handProp: 'dumbbells' },
     trailBone: 'handR',
     startPose: {
-      bodyPitch: 2,
-      shoulderFlex: 6, shoulderAbd: 14, elbowFlex: 14, forearmTwist: -90,
+      bodyPitch: 2, gripMode: 'pronated', fingerCurl: 0.88,
+      shoulderFlex: 6, shoulderAbd: 14, elbowFlex: 14,
       hipFlex: 4, hipAbd: 8, kneeFlex: 6,
+      ikFeet: {
+        L: { pos: [0.16, 0.0, 0.04], pole: [0.18, 0.45, 0.45] },
+        R: { pos: [-0.16, 0.0, 0.04], pole: [-0.18, 0.45, 0.45] },
+      },
     },
     peakPose: {
-      bodyPitch: 2,
-      shoulderFlex: 94, shoulderAbd: 12, elbowFlex: 16, forearmTwist: -90,
+      bodyPitch: 2, gripMode: 'pronated', fingerCurl: 0.88,
+      shoulderFlex: 92, shoulderAbd: 14, elbowFlex: 16,
       hipFlex: 4, hipAbd: 8, kneeFlex: 6,
+      ikFeet: {
+        L: { pos: [0.16, 0.0, 0.04], pole: [0.18, 0.45, 0.45] },
+        R: { pos: [-0.16, 0.0, 0.04], pole: [-0.18, 0.45, 0.45] },
+      },
     },
     startLabel: 'Braços à frente da coxa',
     peakLabel: 'Elevação na linha dos olhos',
@@ -620,14 +711,22 @@ export const ANIMATION_SPECS = {
     equipment: { kind: 'none', handProp: 'dumbbells' },
     trailBone: 'handR',
     startPose: {
-      bodyPitch: 66,
-      shoulderFlex: 66, shoulderAbd: 8, elbowFlex: 22, forearmTwist: 0,
+      bodyPitch: 64, gripMode: 'neutral', fingerCurl: 0.88,
+      shoulderFlex: 66, shoulderAbd: 8, elbowFlex: 22,
       hipFlex: 64, hipAbd: 8, kneeFlex: 24, ankleFlex: 10,
+      ikFeet: {
+        L: { pos: [0.16, 0.0, 0.04], pole: [0.18, 0.45, 0.45] },
+        R: { pos: [-0.16, 0.0, 0.04], pole: [-0.18, 0.45, 0.45] },
+      },
     },
     peakPose: {
-      bodyPitch: 66,
-      shoulderFlex: 38, shoulderAbd: 82, elbowFlex: 24, forearmTwist: 0,
+      bodyPitch: 64, gripMode: 'neutral', fingerCurl: 0.88,
+      shoulderFlex: 38, shoulderAbd: 82, elbowFlex: 24,
       hipFlex: 64, hipAbd: 8, kneeFlex: 24, ankleFlex: 10,
+      ikFeet: {
+        L: { pos: [0.16, 0.0, 0.04], pole: [0.18, 0.45, 0.45] },
+        R: { pos: [-0.16, 0.0, 0.04], pole: [-0.18, 0.45, 0.45] },
+      },
     },
     startLabel: 'Braços abaixo do peito',
     peakLabel: 'Abertura posterior',
@@ -643,14 +742,22 @@ export const ANIMATION_SPECS = {
     equipment: { kind: 'none', handProp: 'dumbbells' },
     trailBone: 'handR',
     startPose: {
-      shoulderElev: 0,
-      shoulderFlex: 0, shoulderAbd: 15, elbowFlex: 6, forearmTwist: 0,
+      shoulderElev: 0, gripMode: 'neutral', fingerCurl: 0.88,
+      shoulderFlex: 0, shoulderAbd: 15, elbowFlex: 6,
       hipFlex: 2, hipAbd: 8, kneeFlex: 4,
+      ikFeet: {
+        L: { pos: [0.16, 0.0, 0.04], pole: [0.18, 0.45, 0.45] },
+        R: { pos: [-0.16, 0.0, 0.04], pole: [-0.18, 0.45, 0.45] },
+      },
     },
     peakPose: {
-      shoulderElev: 0.055,
-      shoulderFlex: -2, shoulderAbd: 17, elbowFlex: 6, forearmTwist: 0, spineFlex: -2,
+      shoulderElev: 0.055, gripMode: 'neutral', fingerCurl: 0.88,
+      shoulderFlex: -2, shoulderAbd: 17, elbowFlex: 6, spineFlex: -2,
       hipFlex: 2, hipAbd: 8, kneeFlex: 4,
+      ikFeet: {
+        L: { pos: [0.16, 0.0, 0.04], pole: [0.18, 0.45, 0.45] },
+        R: { pos: [-0.16, 0.0, 0.04], pole: [-0.18, 0.45, 0.45] },
+      },
     },
     startLabel: 'Ombros relaxados',
     peakLabel: 'Elevação de trapézio',
@@ -667,12 +774,22 @@ export const ANIMATION_SPECS = {
     equipment: { kind: 'none', handProp: 'barbell' },
     trailBone: 'barMid',
     startPose: {
-      shoulderFlex: 4, shoulderAbd: 14, elbowFlex: 10, forearmTwist: 90,
+      gripMode: 'supinated', fingerCurl: 0.88,
+      shoulderFlex: 4, shoulderAbd: 14, elbowFlex: 10,
       hipFlex: 4, hipAbd: 8, kneeFlex: 6,
+      ikFeet: {
+        L: { pos: [0.16, 0.0, 0.04], pole: [0.18, 0.45, 0.45] },
+        R: { pos: [-0.16, 0.0, 0.04], pole: [-0.18, 0.45, 0.45] },
+      },
     },
     peakPose: {
-      shoulderFlex: 12, shoulderAbd: 14, elbowFlex: 132, forearmTwist: 90,
+      gripMode: 'supinated', fingerCurl: 0.88,
+      shoulderFlex: 12, shoulderAbd: 14, elbowFlex: 132,
       hipFlex: 4, hipAbd: 8, kneeFlex: 6,
+      ikFeet: {
+        L: { pos: [0.16, 0.0, 0.04], pole: [0.18, 0.45, 0.45] },
+        R: { pos: [-0.16, 0.0, 0.04], pole: [-0.18, 0.45, 0.45] },
+      },
     },
     startLabel: 'Extensão inferior',
     peakLabel: 'Flexão completa supinada',
@@ -688,12 +805,22 @@ export const ANIMATION_SPECS = {
     equipment: { kind: 'none', handProp: 'dumbbells' },
     trailBone: 'handR',
     startPose: {
-      shoulderFlex: 4, shoulderAbd: 15, elbowFlex: 10, forearmTwist: 0,
+      gripMode: 'neutral', fingerCurl: 0.88,
+      shoulderFlex: 4, shoulderAbd: 15, elbowFlex: 10,
       hipFlex: 4, hipAbd: 8, kneeFlex: 6,
+      ikFeet: {
+        L: { pos: [0.16, 0.0, 0.04], pole: [0.18, 0.45, 0.45] },
+        R: { pos: [-0.16, 0.0, 0.04], pole: [-0.18, 0.45, 0.45] },
+      },
     },
     peakPose: {
-      shoulderFlex: 10, shoulderAbd: 15, elbowFlex: 128, forearmTwist: 0,
+      gripMode: 'neutral', fingerCurl: 0.88,
+      shoulderFlex: 10, shoulderAbd: 15, elbowFlex: 128,
       hipFlex: 4, hipAbd: 8, kneeFlex: 6,
+      ikFeet: {
+        L: { pos: [0.16, 0.0, 0.04], pole: [0.18, 0.45, 0.45] },
+        R: { pos: [-0.16, 0.0, 0.04], pole: [-0.18, 0.45, 0.45] },
+      },
     },
     startLabel: 'Pegada neutra embaixo',
     peakLabel: 'Rosca martelo no topo',
@@ -709,14 +836,14 @@ export const ANIMATION_SPECS = {
     equipment: { kind: 'bench_preacher', handProp: 'ez_bar' },
     trailBone: 'barMid',
     startPose: {
-      bodyPitch: 12,
-      shoulderFlex: 52, shoulderAbd: 12, elbowFlex: 22, forearmTwist: 85,
-      hipFlex: 98, hipAbd: 10, kneeFlex: 82, ankleFlex: -4,
+      bodyPitch: 12, gripMode: 'supinated', fingerCurl: 0.88,
+      shoulderFlex: 52, shoulderAbd: 12, elbowFlex: 22,
+      hipFlex: 106, hipAbd: 10, kneeFlex: 88, ankleFlex: 0,
     },
     peakPose: {
-      bodyPitch: 12,
-      shoulderFlex: 52, shoulderAbd: 12, elbowFlex: 126, forearmTwist: 85,
-      hipFlex: 98, hipAbd: 10, kneeFlex: 82, ankleFlex: -4,
+      bodyPitch: 12, gripMode: 'supinated', fingerCurl: 0.88,
+      shoulderFlex: 52, shoulderAbd: 12, elbowFlex: 126,
+      hipFlex: 106, hipAbd: 10, kneeFlex: 88, ankleFlex: 0,
     },
     startLabel: 'Braço apoiado no Scott',
     peakLabel: 'Pico no banco Scott',
@@ -908,14 +1035,22 @@ export const ANIMATION_SPECS = {
     equipment: { kind: 'none', handProp: 'barbell_back' },
     trailBone: 'barMid',
     startPose: {
-      bodyPitch: 2,
-      shoulderFlex: -32, shoulderAbd: 68, shoulderRot: 106, elbowFlex: 110, forearmTwist: -90,
-      hipFlex: 4, hipAbd: 12, kneeFlex: 6, ankleFlex: 2,
+      bodyPitch: 4, gripMode: 'bar_locked', fingerCurl: 0.88,
+      shoulderFlex: -32, shoulderAbd: 68, shoulderRot: 106, elbowFlex: 110,
+      hipFlex: 4, hipAbd: 12, kneeFlex: 6,
+      ikFeet: {
+        L: { pos: [0.19, 0.0, 0.04], pole: [0.24, 0.45, 0.55] },
+        R: { pos: [-0.19, 0.0, 0.04], pole: [-0.24, 0.45, 0.55] },
+      },
     },
     peakPose: {
-      bodyPitch: 24,
-      shoulderFlex: -30, shoulderAbd: 68, shoulderRot: 106, elbowFlex: 110, forearmTwist: -90,
-      hipFlex: 102, hipAbd: 20, hipRot: 12, kneeFlex: 108, ankleFlex: 28,
+      rootPos: [0, -0.44, -0.10],
+      bodyPitch: 26, gripMode: 'bar_locked', fingerCurl: 0.88,
+      shoulderFlex: -30, shoulderAbd: 68, shoulderRot: 106, elbowFlex: 110,
+      ikFeet: {
+        L: { pos: [0.19, 0.0, 0.04], pole: [0.24, 0.45, 0.55] },
+        R: { pos: [-0.19, 0.0, 0.04], pole: [-0.24, 0.45, 0.55] },
+      },
     },
     startLabel: 'Em pé (base firme)',
     peakLabel: 'Agachamento completo',
@@ -1137,7 +1272,7 @@ export const ANIMATION_SPECS = {
     defaultPreset: 'front',
     durationSec: 2.6,
     groundMode: 'bench_seated',
-    equipment: { kind: 'machine_seat' },
+    equipment: { kind: 'machine_seat', abductorPads: true },
     trailBone: 'pelvis',
     startPose: {
       bodyPitch: -4,
@@ -1182,7 +1317,7 @@ export const ANIMATION_SPECS = {
     defaultPreset: 'side',
     durationSec: 2.3,
     groundMode: 'bench_seated',
-    equipment: { kind: 'machine_seat' },
+    equipment: { kind: 'machine_seat', calfStep: true },
     trailBone: 'footR',
     startPose: {
       bodyPitch: 0,
@@ -1474,14 +1609,28 @@ export const ANIMATION_SPECS = {
     equipment: { kind: 'mat' },
     trailBone: 'pelvis',
     startPose: {
-      bodyPitch: 86, spineFlex: -24, neckFlex: -24,
-      shoulderFlex: 88, shoulderAbd: 12, elbowFlex: 4, wristFlex: 80,
-      hipFlex: 90, hipAbd: 8, kneeFlex: 90, ankleFlex: -42,
+      floorRef: 'quadruped', rootPos: [0, 0, -0.26], bodyPitch: 92, spineFlex: -16, neckFlex: -20,
+      gripMode: 'flat_floor', fingerCurl: 0.0,
+      ikKnees: {
+        L: { pos: [0.13, 0.068, -0.28], anklePos: [0.13, 0.115, -0.70], toeBack: false },
+        R: { pos: [-0.13, 0.068, -0.28], anklePos: [-0.13, 0.115, -0.70], toeBack: false },
+      },
+      ikHands: {
+        L: { pos: [0.18, 0.035, 0.16], pole: [0.20, 0.24, -0.08], targetIsWrist: true },
+        R: { pos: [-0.18, 0.035, 0.16], pole: [-0.20, 0.24, -0.08], targetIsWrist: true },
+      },
     },
     peakPose: {
-      bodyPitch: 86, spineFlex: 34, neckFlex: 28,
-      shoulderFlex: 88, shoulderAbd: 12, elbowFlex: 4, wristFlex: 80,
-      hipFlex: 90, hipAbd: 8, kneeFlex: 90, ankleFlex: -42,
+      floorRef: 'quadruped', rootPos: [0, 0, -0.26], bodyPitch: 56, spineFlex: 36, neckFlex: 26,
+      gripMode: 'flat_floor', fingerCurl: 0.0,
+      ikKnees: {
+        L: { pos: [0.13, 0.068, -0.28], anklePos: [0.13, 0.115, -0.70], toeBack: false },
+        R: { pos: [-0.13, 0.068, -0.28], anklePos: [-0.13, 0.115, -0.70], toeBack: false },
+      },
+      ikHands: {
+        L: { pos: [0.18, 0.035, 0.16], pole: [0.20, 0.24, -0.08], targetIsWrist: true },
+        R: { pos: [-0.18, 0.035, 0.16], pole: [-0.20, 0.24, -0.08], targetIsWrist: true },
+      },
     },
     startLabel: 'Vaca (extensão torácica)',
     peakLabel: 'Gato (flexão global)',
@@ -1497,14 +1646,30 @@ export const ANIMATION_SPECS = {
     equipment: { kind: 'mat' },
     trailBone: 'handR',
     startPose: {
-      bodyPitch: 86, spineTwist: -18,
-      shoulderFlex: [88, 62], shoulderAbd: [12, 18], elbowFlex: [4, 72], wristFlex: [80, 0],
-      hipFlex: 92, hipAbd: 10, kneeFlex: 92, ankleFlex: -42,
+      floorRef: 'quadruped', rootPos: [0, 0, -0.26], bodyPitch: 92, spineTwist: -10,
+      shoulderFlex: [86, 62], shoulderAbd: [12, 18], elbowFlex: [4, 72],
+      gripMode: 'natural', fingerCurl: 0.0,
+      ikKnees: {
+        L: { pos: [0.14, 0.068, -0.28], anklePos: [0.14, 0.115, -0.70] },
+        R: { pos: [-0.14, 0.068, -0.28], anklePos: [-0.14, 0.115, -0.70] },
+      },
+      ikHands: {
+        L: { pos: [0.18, 0.035, 0.16], pole: [0.20, 0.24, -0.08], targetIsWrist: true },
+        R: { pos: [0.06, 0.24, 0.12], pole: [-0.18, 0.22, 0.05] },
+      },
     },
     peakPose: {
-      bodyPitch: 86, spineTwist: 58, neckYaw: 32,
-      shoulderFlex: [88, 12], shoulderAbd: [12, 88], elbowFlex: [4, 18], wristFlex: [80, 0],
-      hipFlex: 92, hipAbd: 10, kneeFlex: 92, ankleFlex: -42,
+      floorRef: 'quadruped', rootPos: [0, 0, -0.26], bodyPitch: 92, spineTwist: 48, neckYaw: 28,
+      shoulderFlex: [86, 14], shoulderAbd: [12, 86], elbowFlex: [4, 16],
+      gripMode: 'natural', fingerCurl: 0.0,
+      ikKnees: {
+        L: { pos: [0.14, 0.068, -0.28], anklePos: [0.14, 0.115, -0.70] },
+        R: { pos: [-0.14, 0.068, -0.28], anklePos: [-0.14, 0.115, -0.70] },
+      },
+      ikHands: {
+        L: { pos: [0.18, 0.035, 0.16], pole: [0.20, 0.24, -0.08], targetIsWrist: true },
+        R: { pos: [-0.36, 0.92, 0.12], pole: [-0.28, 0.72, 0.05] },
+      },
     },
     startLabel: 'Posição 4 apoios',
     peakLabel: 'Abertura torácica',
@@ -1557,16 +1722,22 @@ export const ANIMATION_SPECS = {
     defaultPreset: 'side',
     durationSec: 3.8,
     groundMode: 'floor',
-    equipment: { kind: 'bench_flat', benchOffsetZ: 0.62, handProp: 'stick' },
+    equipment: { kind: 'bench_flat', benchOffsetZ: 0.72, handProp: 'stick' },
     basePose: {
-      bodyPitch: 52, spineFlex: 0,
+      floorRef: 'quadruped', rootPos: [0, 0, -0.22], bodyPitch: 52, spineFlex: 0, gripMode: 'pronated', fingerCurl: 0.85,
       shoulderFlex: 128, shoulderAbd: 12, elbowFlex: 48,
-      hipFlex: 78, hipAbd: 10, kneeFlex: 94, ankleFlex: -36,
+      ikKnees: {
+        L: { pos: [0.14, 0.068, -0.22], anklePos: [0.14, 0.11, -0.64] },
+        R: { pos: [-0.14, 0.068, -0.22], anklePos: [-0.14, 0.11, -0.64] },
+      },
     },
     deepPose: {
-      bodyPitch: 76, spineFlex: -8,
+      floorRef: 'quadruped', rootPos: [0, 0, -0.22], bodyPitch: 76, spineFlex: -8, gripMode: 'pronated', fingerCurl: 0.85,
       shoulderFlex: 158, shoulderAbd: 12, elbowFlex: 72,
-      hipFlex: 96, hipAbd: 10, kneeFlex: 108, ankleFlex: -36,
+      ikKnees: {
+        L: { pos: [0.14, 0.068, -0.22], anklePos: [0.14, 0.11, -0.64] },
+        R: { pos: [-0.14, 0.068, -0.22], anklePos: [-0.14, 0.11, -0.64] },
+      },
     },
     holdLabel: 'Descompressão de dorsal e ombros',
     cue: 'Cotovelos apoiados no banco; afunde o peito em direção ao chão respirando fundo.',
@@ -1580,11 +1751,11 @@ export const ANIMATION_SPECS = {
     trailBone: 'pelvis',
     closedTrail: false,
     frames: [
-      { t: 0.0, pose: { bodyPitch: 8, spineTwist: -18, shoulderFlex: 24, shoulderAbd: 18, elbowFlex: 22, hipFlex: [94, 62], hipAbd: [20, 54], hipRot: [82, -82], kneeFlex: [90, 90] }, phaseLabel: 'Rotação 90/90 esquerda', cue: 'Ambos os joelhos a 90° apoiados no chão; coluna ereta sem desabar para trás.', activation: 0.7 },
-      { t: 0.25, pose: { bodyPitch: 6, spineTwist: 0, shoulderFlex: 24, shoulderAbd: 18, elbowFlex: 22, hipFlex: [134, 134], hipAbd: [18, 18], hipRot: [0, 0], kneeFlex: [72, 72], ankleFlex: [-10, -10] }, phaseLabel: 'Transição (limpador de para-brisa)', cue: 'Passe pelos calcanhares apoiados elevando os joelhos sem tirar o quadril do chão.', activation: 0.45 },
-      { t: 0.50, pose: { bodyPitch: 8, spineTwist: 18, shoulderFlex: 24, shoulderAbd: 18, elbowFlex: 22, hipFlex: [62, 94], hipAbd: [54, 20], hipRot: [-82, 82], kneeFlex: [90, 90] }, phaseLabel: 'Troca 90/90 direita', cue: 'Alterne a rotação interna/externa dos quadris mantendo os calcanhares no solo.', activation: 0.75 },
-      { t: 0.75, pose: { bodyPitch: 6, spineTwist: 0, shoulderFlex: 24, shoulderAbd: 18, elbowFlex: 22, hipFlex: [134, 134], hipAbd: [18, 18], hipRot: [0, 0], kneeFlex: [72, 72], ankleFlex: [-10, -10] }, phaseLabel: 'Retorno controlado', cue: 'Passe pelos calcanhares apoiados elevando os joelhos com controle.', activation: 0.45 },
-      { t: 1.0, pose: { bodyPitch: 8, spineTwist: -18, shoulderFlex: 24, shoulderAbd: 18, elbowFlex: 22, hipFlex: [94, 62], hipAbd: [20, 54], hipRot: [82, -82], kneeFlex: [90, 90] }, phaseLabel: 'Rotação 90/90 esquerda', cue: 'Ambos os joelhos a 90° apoiados no chão; coluna ereta sem desabar para trás.', activation: 0.7 },
+      { t: 0.0, pose: { bodyPitch: 8, spineTwist: -18, shoulderFlex: 24, shoulderAbd: 18, elbowFlex: 22, ikKnees: { L: { pos: [0.22, 0.095, 0.36], anklePos: [-0.14, 0.105, 0.46] }, R: { pos: [-0.46, 0.095, -0.14], anklePos: [-0.48, 0.105, -0.52] } } }, phaseLabel: 'Rotação 90/90 esquerda', cue: 'Ambos os joelhos a 90° apoiados no chão; coluna ereta sem desabar para trás.', activation: 0.7 },
+      { t: 0.25, pose: { bodyPitch: 6, spineTwist: 0, shoulderFlex: 24, shoulderAbd: 18, elbowFlex: 22, ikFeet: { L: { pos: [0.18, 0.018, 0.48], pole: [0.18, 0.45, 0.35] }, R: { pos: [-0.18, 0.018, 0.48], pole: [-0.18, 0.45, 0.35] } } }, phaseLabel: 'Transição (limpador de para-brisa)', cue: 'Passe pelos calcanhares apoiados elevando os joelhos sem tirar o quadril do chão.', activation: 0.45 },
+      { t: 0.50, pose: { bodyPitch: 8, spineTwist: 18, shoulderFlex: 24, shoulderAbd: 18, elbowFlex: 22, ikKnees: { L: { pos: [0.46, 0.095, -0.14], anklePos: [0.48, 0.105, -0.52] }, R: { pos: [-0.22, 0.095, 0.36], anklePos: [0.14, 0.105, 0.46] } } }, phaseLabel: 'Troca 90/90 direita', cue: 'Alterne a rotação interna/externa dos quadris mantendo os calcanhares no solo.', activation: 0.75 },
+      { t: 0.75, pose: { bodyPitch: 6, spineTwist: 0, shoulderFlex: 24, shoulderAbd: 18, elbowFlex: 22, ikFeet: { L: { pos: [0.18, 0.018, 0.48], pole: [0.18, 0.45, 0.35] }, R: { pos: [-0.18, 0.018, 0.48], pole: [-0.18, 0.45, 0.35] } } }, phaseLabel: 'Retorno controlado', cue: 'Passe pelos calcanhares apoiados elevando os joelhos com controle.', activation: 0.45 },
+      { t: 1.0, pose: { bodyPitch: 8, spineTwist: -18, shoulderFlex: 24, shoulderAbd: 18, elbowFlex: 22, ikKnees: { L: { pos: [0.22, 0.095, 0.36], anklePos: [-0.14, 0.105, 0.46] }, R: { pos: [-0.46, 0.095, -0.14], anklePos: [-0.48, 0.105, -0.52] } } }, phaseLabel: 'Rotação 90/90 esquerda', cue: 'Ambos os joelhos a 90° apoiados no chão; coluna ereta sem desabar para trás.', activation: 0.7 },
     ],
   }),
 
@@ -1645,27 +1816,87 @@ export const ANIMATION_SPECS = {
     cue: 'Calcanhares firmes no chão; use os cotovelos por dentro dos joelhos para abrir o quadril.',
   }),
 
-  worlds_greatest: makeRepSpec({
+  worlds_greatest: makeCycleSpec({
     defaultPreset: 'iso',
     durationSec: 3.8,
     groundMode: 'floor',
     equipment: { kind: 'mat' },
-    trailBone: 'handR',
-    startPose: {
-      bodyPitch: 62,
-      shoulderFlex: [72, 72], shoulderAbd: 12, elbowFlex: 6, wristFlex: 68,
-      hipFlex: [104, -22], hipAbd: 14, kneeFlex: [102, 10], ankleFlex: [18, 28],
-    },
-    peakPose: {
-      bodyPitch: 52, spineTwist: -54, neckYaw: -30,
-      shoulderFlex: [72, 16], shoulderAbd: [12, 86], elbowFlex: [6, 12], wristFlex: [68, 0],
-      hipFlex: [104, -22], hipAbd: 14, kneeFlex: [102, 10], ankleFlex: [18, 28],
-    },
-    startLabel: 'Avanço baixo',
-    peakLabel: 'Rotação torácica aberta',
-    returnLabel: 'Retorno ao apoio',
-    startCue: 'Pé da frente ao lado das mãos e perna de trás estendida.',
-    peakCue: 'Gire o tronco abrindo o braço interno para o teto acompanhando com o olhar.',
+    trailBone: 'handL',
+    closedTrail: false,
+    frames: [
+      {
+        t: 0.0,
+        pose: {
+          rootPos: [0, -0.58, -0.06], bodyPitch: 64, spineTwist: 0, neckYaw: 0,
+          gripMode: 'natural', fingerCurl: 0.0,
+          shoulderFlex: [28, 0], shoulderAbd: [12, 0], shoulderRot: [0, 0], elbowFlex: [76, 0],
+          ikFeet: {
+            L: { pos: [0.20, 0.018, 0.38], pole: [0.20, 0.45, 0.65] },
+            R: { pos: [-0.14, 0.08, -0.56], pole: [-0.14, 0.32, -0.30], targetIsFootBone: true },
+          },
+          ikHands: {
+            R: { pos: [-0.08, 0.035, 0.34], pole: [-0.24, 0.28, 0.06], targetIsWrist: true },
+          },
+        },
+        phaseLabel: 'Avanço baixo',
+        cue: 'Pé da frente ao lado da mão de apoio e perna de trás estendida.',
+        activation: 0.35,
+      },
+      {
+        t: 0.48,
+        pose: {
+          rootPos: [0, -0.58, -0.06], bodyPitch: 62, spineTwist: 32, neckYaw: 20,
+          gripMode: 'natural', fingerCurl: 0.0,
+          shoulderFlex: [-124, 0], shoulderAbd: [22, 0], shoulderRot: [0, 0], elbowFlex: [8, 0],
+          ikFeet: {
+            L: { pos: [0.20, 0.018, 0.38], pole: [0.20, 0.45, 0.65] },
+            R: { pos: [-0.14, 0.08, -0.56], pole: [-0.14, 0.32, -0.30], targetIsFootBone: true },
+          },
+          ikHands: {
+            R: { pos: [-0.08, 0.035, 0.34], pole: [-0.24, 0.28, 0.06], targetIsWrist: true },
+          },
+        },
+        phaseLabel: 'Rotação torácica aberta',
+        cue: 'Gire o tronco abrindo o braço interno para o teto acompanhando com o olhar.',
+        activation: 0.95,
+      },
+      {
+        t: 0.52,
+        pose: {
+          rootPos: [0, -0.58, -0.06], bodyPitch: 62, spineTwist: 32, neckYaw: 20,
+          gripMode: 'natural', fingerCurl: 0.0,
+          shoulderFlex: [-124, 0], shoulderAbd: [22, 0], shoulderRot: [0, 0], elbowFlex: [8, 0],
+          ikFeet: {
+            L: { pos: [0.20, 0.018, 0.38], pole: [0.20, 0.45, 0.65] },
+            R: { pos: [-0.14, 0.08, -0.56], pole: [-0.14, 0.32, -0.30], targetIsFootBone: true },
+          },
+          ikHands: {
+            R: { pos: [-0.08, 0.035, 0.34], pole: [-0.24, 0.28, 0.06], targetIsWrist: true },
+          },
+        },
+        phaseLabel: 'Rotação torácica aberta',
+        cue: 'Gire o tronco abrindo o braço interno para o teto acompanhando com o olhar.',
+        activation: 0.95,
+      },
+      {
+        t: 1.0,
+        pose: {
+          rootPos: [0, -0.58, -0.06], bodyPitch: 64, spineTwist: 0, neckYaw: 0,
+          gripMode: 'natural', fingerCurl: 0.0,
+          shoulderFlex: [28, 0], shoulderAbd: [12, 0], shoulderRot: [0, 0], elbowFlex: [76, 0],
+          ikFeet: {
+            L: { pos: [0.20, 0.018, 0.38], pole: [0.20, 0.45, 0.65] },
+            R: { pos: [-0.14, 0.08, -0.56], pole: [-0.14, 0.32, -0.30], targetIsFootBone: true },
+          },
+          ikHands: {
+            R: { pos: [-0.08, 0.035, 0.34], pole: [-0.24, 0.28, 0.06], targetIsWrist: true },
+          },
+        },
+        phaseLabel: 'Avanço baixo',
+        cue: 'Pé da frente ao lado da mão de apoio e perna de trás estendida.',
+        activation: 0.35,
+      },
+    ],
   }),
 
   hamstring_stretch: makeStretchSpec({
@@ -1674,14 +1905,16 @@ export const ANIMATION_SPECS = {
     groundMode: 'seated_floor',
     equipment: { kind: 'mat' },
     basePose: {
-      bodyPitch: 10, spineFlex: 4,
+      bodyPitch: 12, spineFlex: 6,
       shoulderFlex: 42, shoulderAbd: 12, elbowFlex: 20,
-      hipFlex: [98, 96], hipAbd: [4, 24], hipRot: [0, 84], kneeFlex: [6, 108], ankleFlex: [22, 0],
+      ikFeet: { L: { pos: [0.12, 0.045, 0.80], pole: [0.12, 0.25, 0.42] } },
+      ikKnees: { R: { pos: [-0.42, 0.095, 0.24], anklePos: [-0.08, 0.105, 0.38] } },
     },
     deepPose: {
-      bodyPitch: 42, spineFlex: 12,
-      shoulderFlex: 76, shoulderAbd: 12, elbowFlex: 8,
-      hipFlex: [130, 128], hipAbd: [4, 24], hipRot: [0, 84], kneeFlex: [4, 108], ankleFlex: [26, 0],
+      bodyPitch: 16, spineFlex: 28,
+      shoulderFlex: 74, shoulderAbd: 10, elbowFlex: 12,
+      ikFeet: { L: { pos: [0.12, 0.045, 0.80], pole: [0.12, 0.25, 0.42] } },
+      ikKnees: { R: { pos: [-0.42, 0.095, 0.24], anklePos: [-0.08, 0.105, 0.38] } },
     },
     holdLabel: 'Alongamento de posteriores',
     cue: 'Avance o tronco a partir do quadril mantendo a coluna longa sem curvar os ombros.',

@@ -1,5 +1,6 @@
 import * as THREE from './vendor/three.module.js';
-import { AnatomicalMannequin } from './mannequin.js';
+import { HumanRig } from './human_rig.js';
+import { HybridIKSolver } from './ik_solver.js';
 import { EquipmentManager } from './equipment.js';
 import { resolveExerciseAnimationSpec, sampleSpecAtPhase } from './animations.js';
 
@@ -16,11 +17,16 @@ class Fit3DViewerApp {
   constructor() {
     this.canvas = document.getElementById('stage');
     this.disposed = false;
+    this.isLoaded = false;
     this.isPlaying = true;
     this.pausedByLifecycle = false;
     this.speed = 1.0;
     this.phase = 0.0;
     this.lastEmitMs = 0;
+
+    this.pendingExercise = null;
+    this.pendingTheme = null;
+    this.pendingPreset = null;
 
     try {
       this.renderer = new THREE.WebGLRenderer({
@@ -35,11 +41,11 @@ class Fit3DViewerApp {
       return;
     }
 
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
     this.renderer.setSize(window.innerWidth, window.innerHeight, false);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.08;
+    this.renderer.toneMappingExposure = 1.06;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
@@ -53,7 +59,6 @@ class Fit3DViewerApp {
       40,
     );
 
-    // Orbit camera state
     this.orbit = {
       theta: PRESETS.iso.theta,
       phi: PRESETS.iso.phi,
@@ -67,9 +72,9 @@ class Fit3DViewerApp {
 
     this._setupLightsAndFloor();
 
-    this.mannequin = new AnatomicalMannequin();
-    this.scene.add(this.mannequin.root);
-
+    this.rig = null;
+    this.solver = null;
+    this.mocapClips = null;
     this.equipment = new EquipmentManager();
     this.scene.add(this.equipment.root);
 
@@ -83,14 +88,12 @@ class Fit3DViewerApp {
     this._setupInput();
     window.addEventListener('resize', () => this._onResize());
 
-    this._loadInitialFromQueryOrDefault();
-    this.renderer.setAnimationLoop(() => this._tick());
-
-    bridge?.onReady?.();
+    this._loadInitialQueryParams();
+    this._bootAssetsAsync();
   }
 
   _setupLightsAndFloor() {
-    this.hemiLight = new THREE.HemisphereLight(0xf6fbe9, 0x3b483b, 0.85);
+    this.hemiLight = new THREE.HemisphereLight(0xf6fbe9, 0x3b483b, 0.88);
     this.scene.add(this.hemiLight);
 
     this.keyLight = new THREE.DirectionalLight(0xffffff, 1.85);
@@ -108,15 +111,14 @@ class Fit3DViewerApp {
     this.keyLight.shadow.normalBias = 0.03;
     this.scene.add(this.keyLight);
 
-    this.fillLight = new THREE.DirectionalLight(0xd9f2c8, 0.62);
+    this.fillLight = new THREE.DirectionalLight(0xd9f2c8, 0.65);
     this.fillLight.position.set(-3.2, 2.5, -1.8);
     this.scene.add(this.fillLight);
 
-    this.rimLight = new THREE.DirectionalLight(0xeef6ff, 0.55);
+    this.rimLight = new THREE.DirectionalLight(0xeef6ff, 0.58);
     this.rimLight.position.set(0.0, 3.2, -3.5);
     this.scene.add(this.rimLight);
 
-    // Circular studio pedestal + subtle grid
     const floorGeo = new THREE.CircleGeometry(2.35, 48);
     this.floorMat = new THREE.MeshStandardMaterial({
       color: 0xe3efcf,
@@ -204,10 +206,10 @@ class Fit3DViewerApp {
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(w, h, false);
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
   }
 
-  _loadInitialFromQueryOrDefault() {
+  _loadInitialQueryParams() {
     const q = new URLSearchParams(window.location.search);
     const key = q.get('key') || 'bench_press_flat';
     const primary = q.get('primary') || 'chest';
@@ -217,37 +219,83 @@ class Fit3DViewerApp {
     const equip = q.get('equipment') || '';
     const theme = q.get('theme') || 'light';
 
-    this.setTheme({ isDark: theme === 'dark' });
-    this.setExercise({
+    this.pendingTheme = { isDark: theme === 'dark' };
+    this.pendingExercise = {
       illustrationKey: key,
       primaryMuscle: primary,
       secondaryMuscles: secondary,
       exerciseName: name,
       equipmentText: equip,
-    });
+    };
 
     if (q.has('preset')) {
-      this.setCameraPreset(q.get('preset'), true);
+      this.pendingPreset = { preset: q.get('preset'), immediate: true };
     }
     if (q.has('phase')) {
       const p = parseFloat(q.get('phase'));
-      if (Number.isFinite(p)) this.setPhase(p);
+      if (Number.isFinite(p)) this.phase = ((p % 1) + 1) % 1;
     }
     if (q.has('playing')) {
-      this.setPlaying(q.get('playing') !== '0' && q.get('playing') !== 'false');
+      this.isPlaying = q.get('playing') !== '0' && q.get('playing') !== 'false';
+    }
+  }
+
+  async _bootAssetsAsync() {
+    try {
+      const [rig, clipsResp] = await Promise.all([
+        HumanRig.loadFromUrl('./models/human_athletic.glb'),
+        fetch('./clips/mocap_clips.json').then((r) => (r.ok ? r.json() : {})).catch(() => ({})),
+      ]);
+      if (this.disposed) {
+        rig.dispose();
+        return;
+      }
+      this.rig = rig;
+      this.scene.add(this.rig.root);
+      this.solver = new HybridIKSolver(this.rig);
+      this.equipment.setRestHandGripAxis(this.solver.restHandSide.L, this.solver.restHandSide.R);
+      this.mocapClips = clipsResp || {};
+      this.isLoaded = true;
+
+      if (this.pendingTheme) {
+        this.setTheme(this.pendingTheme);
+        this.pendingTheme = null;
+      }
+      const initialPhase = this.phase;
+      if (this.pendingExercise) {
+        this.setExercise(this.pendingExercise);
+        this.pendingExercise = null;
+      }
+      if (this.pendingPreset) {
+        this.setCameraPreset(this.pendingPreset.preset, this.pendingPreset.immediate);
+        this.pendingPreset = null;
+      }
+      this.setPhase(initialPhase);
+
+      this.renderer.setAnimationLoop(() => this._tick());
+      this._tick();
+      bridge?.onReady?.();
+    } catch (err) {
+      bridge?.onWebGlError?.(String(err?.message || err));
     }
   }
 
   setExercise(payloadJsonOrObj) {
     const payload = typeof payloadJsonOrObj === 'string' ? JSON.parse(payloadJsonOrObj) : payloadJsonOrObj;
+    if (!this.isLoaded) {
+      this.pendingExercise = payload;
+      return;
+    }
     const { resolvedKey, spec } = resolveExerciseAnimationSpec(payload);
     this.activeResolvedKey = resolvedKey;
     this.activeSpec = spec;
     this.primaryMuscle = payload.primaryMuscle || 'chest';
     this.secondaryMuscles = payload.secondaryMuscles || [];
-    this.phase = 0.0;
 
-    // Sample trail points along the movement if trailBone is set
+    this.equipment.buildForSpec(spec.equipment, null);
+    const stationAnchors = this.equipment.getAnchors();
+
+    // Sample trajectory trail if trailBone is set
     let trailPts = null;
     if (spec.trailBone) {
       trailPts = [];
@@ -255,21 +303,26 @@ class Fit3DViewerApp {
       const v = new THREE.Vector3();
       for (let i = 0; i <= steps; i++) {
         const s = sampleSpecAtPhase(spec, i / steps);
-        this.mannequin.applyPose(s.pose, spec.groundMode);
-        this.mannequin.getBoneWorldPosition(spec.trailBone, v);
+        this.solver.applyPoseSpec(spec, s, this.mocapClips, stationAnchors);
+        this.rig.getBoneWorldPosition(spec.trailBone, v);
         trailPts.push(v.clone());
       }
+      this.equipment.buildForSpec(spec.equipment, trailPts);
     }
 
-    this.equipment.buildForSpec(spec.equipment, trailPts);
-    this.mannequin.setActiveMuscles(this.primaryMuscle, this.secondaryMuscles, 0.35);
-
-    this.setCameraPreset(spec.defaultPreset || 'iso', false);
+    this.rig.setActiveMuscles(this.primaryMuscle, this.secondaryMuscles, 0.35);
+    if (!this.pendingPreset) {
+      this.setCameraPreset(spec.defaultPreset || 'iso', false);
+    }
     this._applyCurrentPhase(true);
   }
 
   setTheme(themeJsonOrObj) {
     const t = typeof themeJsonOrObj === 'string' ? JSON.parse(themeJsonOrObj) : themeJsonOrObj;
+    if (!this.isLoaded) {
+      this.pendingTheme = t;
+      return;
+    }
     const isDark = !!t.isDark;
     const bgHex = t.backgroundHex || (isDark ? '#1A2617' : '#F0F7E2');
     const floorHex = t.floorHex || (isDark ? '#22321E' : '#E2EFCF');
@@ -278,9 +331,9 @@ class Fit3DViewerApp {
     this.scene.background.set(bgHex);
     this.floorMat.color.set(floorHex);
     this.ringMat.color.set(accentHex);
-    this.mannequin.setThemeColors({ isDark, accentHex });
+    this.rig.setThemeColors({ isDark, accentHex });
     this.equipment.setThemeAccent(accentHex);
-    this.hemiLight.intensity = isDark ? 0.95 : 0.85;
+    this.hemiLight.intensity = isDark ? 0.95 : 0.88;
   }
 
   setPlaying(playing) {
@@ -300,10 +353,16 @@ class Fit3DViewerApp {
     const p = Number(phase);
     if (!Number.isFinite(p)) return;
     this.phase = ((p % 1) + 1) % 1;
-    this._applyCurrentPhase(true);
+    if (this.isLoaded) {
+      this._applyCurrentPhase(true);
+    }
   }
 
   setCameraPreset(presetName, immediate = false) {
+    if (!this.isLoaded) {
+      this.pendingPreset = { preset: presetName, immediate };
+      return;
+    }
     const p = PRESETS[presetName] || PRESETS.iso;
     const dist = (presetName !== 'top' && this.activeSpec?.cameraDist) ? this.activeSpec.cameraDist : p.dist;
     const targetY = (presetName !== 'top' && this.activeSpec?.cameraTargetY != null) ? this.activeSpec.cameraTargetY : p.targetY;
@@ -320,11 +379,11 @@ class Fit3DViewerApp {
   }
 
   _applyCurrentPhase(forceEmit = false) {
-    if (!this.activeSpec) return;
+    if (!this.activeSpec || !this.isLoaded) return;
     const sample = sampleSpecAtPhase(this.activeSpec, this.phase);
-    this.mannequin.applyPose(sample.pose, this.activeSpec.groundMode);
-    this.mannequin.updateMuscleIntensity(sample.activation);
-    this.equipment.update(this.mannequin, this.phase);
+    this.solver.applyPoseSpec(this.activeSpec, sample, this.mocapClips, this.equipment.getAnchors());
+    this.rig.updateMuscleIntensity(sample.activation);
+    this.equipment.update(this.rig, this.phase);
 
     const now = performance.now();
     if (forceEmit || now - this.lastEmitMs >= 60) {
@@ -334,7 +393,7 @@ class Fit3DViewerApp {
   }
 
   _tick() {
-    if (this.disposed || !this.renderer) return;
+    if (this.disposed || !this.renderer || !this.isLoaded) return;
     this.timer.update();
     const rawDelta = this.timer.getDelta();
     const delta = Math.min(rawDelta, 0.05);
@@ -345,7 +404,6 @@ class Fit3DViewerApp {
       this._applyCurrentPhase(false);
     }
 
-    // Smoothly interpolate orbital camera
     const damp = 1 - Math.exp(-10 * Math.max(delta, 0.016));
     this.orbit.theta += (this.orbit.goalTheta - this.orbit.theta) * damp;
     this.orbit.phi += (this.orbit.goalPhi - this.orbit.phi) * damp;
@@ -368,7 +426,7 @@ class Fit3DViewerApp {
     this.disposed = true;
     this.renderer?.setAnimationLoop(null);
     this.timer?.dispose?.();
-    this.mannequin?.dispose();
+    this.rig?.dispose();
     this.equipment?.dispose();
     this.floorMesh?.geometry?.dispose();
     this.floorMat?.dispose();

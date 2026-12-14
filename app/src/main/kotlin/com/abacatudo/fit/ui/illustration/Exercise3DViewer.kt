@@ -417,10 +417,10 @@ fun Exercise3DWebCanvas(
         )
     }
 
-    // Timeout de segurança: se WebGL não sinalizar onReady em 5s, cai silenciosamente para o 2D
+    // Timeout de segurança: se WebGL/GLB não sinalizar onReady em 8s, cai silenciosamente para o 2D
     LaunchedEffect(isReady) {
         if (!isReady) {
-            delay(5000L)
+            delay(8000L)
             if (!isReady) {
                 onFallbackTo2D()
             }
