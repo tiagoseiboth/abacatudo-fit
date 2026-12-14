@@ -67,8 +67,8 @@ android {
     applicationId = "com.abacatudo.fit"
     minSdk = 26
     targetSdk = 37
-    versionCode = 6
-    versionName = "1.2.1"
+    versionCode = 7
+    versionName = "1.3.0"
     buildConfigField("String", "GITHUB_REPO_OWNER", "\"$githubOwner\"")
     buildConfigField("String", "GITHUB_REPO_NAME", "\"$githubRepo\"")
     buildConfigField("String", "SUPABASE_URL", "\"$supabaseUrl\"")
@@ -154,6 +154,7 @@ dependencies {
   implementation(libs.kotlinx.serialization.json)
   implementation(libs.androidx.exifinterface)
   implementation(libs.androidx.navigation.compose)
+  implementation(libs.androidx.webkit)
 
   testImplementation(libs.junit)
   testImplementation(libs.kotlinx.coroutines.test)

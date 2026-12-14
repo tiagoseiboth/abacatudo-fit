@@ -80,6 +80,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.abacatudo.fit.domain.calc.WorkoutCalculators
 import com.abacatudo.fit.domain.model.EffortType
+import com.abacatudo.fit.domain.model.Exercise
 import com.abacatudo.fit.domain.model.SessionExercise
 import com.abacatudo.fit.domain.model.SessionSet
 import com.abacatudo.fit.domain.model.SetType
@@ -87,6 +88,7 @@ import com.abacatudo.fit.domain.model.TrackingType
 import com.abacatudo.fit.ui.components.FitCard
 import com.abacatudo.fit.ui.components.FitPillBadge
 import com.abacatudo.fit.ui.components.PlateCalculatorDialog
+import com.abacatudo.fit.ui.illustration.ExerciseQuick3DModal
 import com.abacatudo.fit.ui.screens.treinar.ExercisePickerDialog
 import com.abacatudo.fit.ui.theme.LocalAbacatudoFitColors
 import kotlinx.coroutines.delay
@@ -113,6 +115,7 @@ fun ActiveWorkoutScreen(
     var showFinishDialog by remember { mutableStateOf(false) }
     var showDiscardDialog by remember { mutableStateOf(false) }
     var editNotesExercise by remember { mutableStateOf<SessionExercise?>(null) }
+    var quick3DExercise by remember { mutableStateOf<Exercise?>(null) }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -435,7 +438,14 @@ fun ActiveWorkoutScreen(
                                     Row {
                                         ex.exerciseId?.let { eid ->
                                             IconButton(
-                                                onClick = { onOpenExerciseDetail(eid) },
+                                                onClick = {
+                                                    val found = state.allExercises.firstOrNull { it.id == eid }
+                                                    if (found != null) {
+                                                        quick3DExercise = found
+                                                    } else {
+                                                        onOpenExerciseDetail(eid)
+                                                    }
+                                                },
                                                 modifier = Modifier.size(34.dp),
                                             ) {
                                                 Icon(Icons.Outlined.Info, contentDescription = "Ver execução", modifier = Modifier.size(18.dp))
@@ -762,6 +772,18 @@ fun ActiveWorkoutScreen(
                 ) { Text("Descartar") }
             },
             dismissButton = { TextButton(onClick = { showDiscardDialog = false }) { Text("Cancelar") } },
+        )
+    }
+
+    quick3DExercise?.let { targetEx ->
+        ExerciseQuick3DModal(
+            exercise = targetEx,
+            onDismiss = { quick3DExercise = null },
+            onOpenFullDetail = {
+                val targetId = targetEx.id
+                quick3DExercise = null
+                onOpenExerciseDetail(targetId)
+            },
         )
     }
 }

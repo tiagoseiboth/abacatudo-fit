@@ -1,14 +1,16 @@
 {
-  "versionCode": 6,
-  "versionName": "1.2.1",
-  "tag": "v1.2.1",
-  "publishedAt": "2026-12-12T23:13:14Z",
-  "apkUrl": "https://github.com/tiagoseiboth/abacatudo-fit/releases/download/v1.2.1/abacatudo-fit-v1.2.1.apk",
-  "apkSizeBytes": 16049914,
-  "apkSha256": "1e2d7cc60d8b3ecf156c12694635923ae2c18d5732f8001839d01a645ecffcb3",
-  "releaseUrl": "https://github.com/tiagoseiboth/abacatudo-fit/releases/tag/v1.2.1",
-  "changelog": [
-    "Visualização em tela cheia para fotos de progresso corporal sem precisar comparar duas fotos lado a lado.",
-    "Suporte a zoom por pinça ou toque duplo, navegação entre fotos em tela cheia e abertura direta pelo toque na foto ou botão Tela cheia."
-  ]
+    "versionCode":  7,
+    "versionName":  "1.3.0",
+    "tag":  "v1.3.0",
+    "publishedAt":  "2026-12-14T17:30:07Z",
+    "apkUrl":  "https://github.com/tiagoseiboth/abacatudo-fit/releases/download/v1.3.0/abacatudo-fit-v1.3.0.apk",
+    "apkSizeBytes":  16601423,
+    "apkSha256":  "294f90afaeceb5247d95350ef64cdc1a6fa11b46e814deaa81c629e931ac2329",
+    "releaseUrl":  "https://github.com/tiagoseiboth/abacatudo-fit/releases/tag/v1.3.0",
+    "changelog":  [
+                      "Novo visualizador 3D offline com manequim anatômico, equipamentos 3D e destaque muscular dinâmico em todos os 121 exercícios",
+                      "Rotação 360° livre, zoom por pinça, câmeras 3/4, Lateral, Frontal e Superior, controle 0,5x/1x, barra de fase contínua e tela cheia",
+                      "Acesso rápido à animação 3D diretamente na tela de treino ativo sem interromper o cronômetro",
+                      "Auditoria biomecânica completa das 77 animações: alinhamento de barra no peitoral nos supinos, paralelas nas dips, corda bifurcada no face pull e banco transversal no hip thrust"
+                  ]
 }

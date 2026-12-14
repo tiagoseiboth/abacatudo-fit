@@ -75,7 +75,8 @@ import com.abacatudo.fit.ui.components.FitSectionHeader
 import com.abacatudo.fit.ui.components.LocalPhotoImage
 import com.abacatudo.fit.ui.components.SimpleLineTrendChart
 import com.abacatudo.fit.ui.components.formatEpochDateBr
-import com.abacatudo.fit.ui.illustration.ExerciseDualViewIllustration
+import com.abacatudo.fit.ui.illustration.Exercise3DViewerCard
+import com.abacatudo.fit.ui.illustration.FullScreenExercise3DDialog
 import com.abacatudo.fit.ui.illustration.MuscleMapDiagram
 import kotlinx.coroutines.launch
 
@@ -104,6 +105,7 @@ fun ExerciseDetailScreen(
     var notesInput by remember(exercise?.id) { mutableStateOf(exercise?.notes.orEmpty()) }
     var videoUrlInput by remember(exercise?.id) { mutableStateOf(exercise?.externalVideoUrl.orEmpty()) }
     var restInput by remember(exercise?.id) { mutableStateOf((exercise?.defaultRestSec ?: 90).toString()) }
+    var showFullscreen3D by remember(exercise?.id) { mutableStateOf(false) }
 
     val mediaPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument(),
@@ -201,7 +203,10 @@ fun ExerciseDetailScreen(
             }
 
             item {
-                ExerciseDualViewIllustration(illustrationKey = exercise.illustrationKey)
+                Exercise3DViewerCard(
+                    exercise = exercise,
+                    onOpenFullscreen = { showFullscreen3D = true },
+                )
             }
 
             item {
@@ -458,6 +463,13 @@ fun ExerciseDetailScreen(
                     }
                 }
             }
+        }
+
+        if (showFullscreen3D) {
+            FullScreenExercise3DDialog(
+                exercise = exercise,
+                onDismiss = { showFullscreen3D = false },
+            )
         }
     }
 }
