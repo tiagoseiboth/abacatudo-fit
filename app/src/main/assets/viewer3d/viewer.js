@@ -299,7 +299,7 @@ class Fit3DViewerApp {
     let trailPts = null;
     if (spec.trailBone) {
       trailPts = [];
-      const steps = 18;
+      const steps = 36;
       const v = new THREE.Vector3();
       for (let i = 0; i <= steps; i++) {
         const s = sampleSpecAtPhase(spec, i / steps);

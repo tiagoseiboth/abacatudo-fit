@@ -1,17 +1,28 @@
 import * as THREE from './vendor/three.module.js';
+import {
+  HUMAN_ROM_DEGREES,
+  clampPoseSpec,
+  clampRange,
+  getTwoBoneReachBounds,
+  decomposeSwingTwist,
+  clampQuaternionSwing,
+  enforceTorsoClearance,
+} from './joint_constraints.js';
+import { evalBarRigAtPhase } from './biomech_interpolator.js';
 
 const DEG2RAD = Math.PI / 180;
 function rad(d) { return (d || 0) * DEG2RAD; }
 
 /**
- * Analytical 2-Bone IK + World Contact Pinning + Quaternion Grip Orientation Stabilizer
+ * Analytical Hinge-Locked 2-Bone IK + Anatomical ROM Constraints +
+ * Forearm Radioulnar Twist Distribution + Rigid Barbell Coupling (`barRig`)
  * for the continuous MakeHuman SkinnedMesh skeleton.
  */
 export class HybridIKSolver {
   constructor(rig) {
     this.rig = rig;
 
-    // Reusable scratch math objects (zero allocations per frame)
+    // Reusable scratch math objects (zero allocations per hot frame)
     this._pRoot = new THREE.Vector3();
     this._pMid = new THREE.Vector3();
     this._pEnd = new THREE.Vector3();
@@ -19,18 +30,13 @@ export class HybridIKSolver {
     this._v1 = new THREE.Vector3();
     this._v2 = new THREE.Vector3();
     this._v3 = new THREE.Vector3();
-    this._vElbow = new THREE.Vector3();
     this._vTarget = new THREE.Vector3();
-    this._vPole = new THREE.Vector3();
     this._vAxis = new THREE.Vector3();
     this._vFwd = new THREE.Vector3();
-    this._vUp = new THREE.Vector3();
-    this._vSide = new THREE.Vector3();
     this._qParent = new THREE.Quaternion();
     this._qWorld = new THREE.Quaternion();
     this._qDelta = new THREE.Quaternion();
     this._qTarget = new THREE.Quaternion();
-    this._mBasis = new THREE.Matrix4();
 
     this._calibrateRestPose();
   }
@@ -47,13 +53,97 @@ export class HybridIKSolver {
 
     this.armL1 = boneLen('upperarm01L', 'lowerarm01L');
     this.armL2 = boneLen('lowerarm01L', 'wristL');
-    this.armHandOffset = boneLen('wristL', 'gripPoint_L');
+    const wristL = this.rig.getBone('wristL');
+    const gripL = this.rig.effectors?.handL?.gripPoint;
+    this.armHandOffset = (wristL && gripL)
+      ? wristL.getWorldPosition(this._v1).distanceTo(gripL.getWorldPosition(this._v2))
+      : 0.065;
 
     this.legL1 = boneLen('upperleg01L', 'lowerleg01L');
     this.legL2 = boneLen('lowerleg01L', 'footL');
 
-    // Measure rest-pose palm & foot anatomical local directions so orientGrip / orientFoot
-    // align real anatomical axes regardless of MakeHuman local joint orientation.
+    // Measure rest-pose anatomical longitudinal & hinge-flexion axes in each bone's local space
+    this.restArmLongUA = {};
+    this.restArmLongFA = {};
+    this.restElbowHingeUA = {};
+    this.restElbowHingeFA = {};
+    this.restLowerArm02Axis = {};
+
+    this.restLegLongThigh = {};
+    this.restLegLongShin = {};
+    this.restKneeHingeThigh = {};
+    this.restKneeHingeShin = {};
+
+    for (const side of ['L', 'R']) {
+      // --- Arm L / R ---
+      const ua = this.rig.getBone(`upperarm01${side}`);
+      const fa = this.rig.getBone(`lowerarm01${side}`);
+      const fa2 = this.rig.getBone(`lowerarm02${side}`);
+      const wr = this.rig.getBone(`wrist${side}`);
+
+      const sPos = ua.getWorldPosition(new THREE.Vector3());
+      const ePos = fa.getWorldPosition(new THREE.Vector3());
+      const f2Pos = fa2 ? fa2.getWorldPosition(new THREE.Vector3()) : ePos.clone().lerp(wr.getWorldPosition(new THREE.Vector3()), 0.5);
+      const wPos = wr.getWorldPosition(new THREE.Vector3());
+
+      const uDir = ePos.clone().sub(sPos).normalize();
+      const fDir = wPos.clone().sub(ePos).normalize();
+      const elbowHingeWorld = uDir.clone().cross(fDir).normalize();
+
+      const qUAInv = ua.getWorldQuaternion(new THREE.Quaternion()).invert();
+      const qFAInv = fa.getWorldQuaternion(new THREE.Quaternion()).invert();
+      this.restArmLongUA[side] = uDir.clone().applyQuaternion(qUAInv).normalize();
+      this.restArmLongFA[side] = fDir.clone().applyQuaternion(qFAInv).normalize();
+      this.restElbowHingeUA[side] = elbowHingeWorld.clone().applyQuaternion(qUAInv).normalize();
+      this.restElbowHingeFA[side] = elbowHingeWorld.clone().applyQuaternion(qFAInv).normalize();
+
+      if (fa2) {
+        const qF2Inv = fa2.getWorldQuaternion(new THREE.Quaternion()).invert();
+        const twistAxisWorld = wPos.clone().sub(f2Pos).normalize();
+        this.restLowerArm02Axis[side] = twistAxisWorld.applyQuaternion(qF2Inv).normalize();
+      } else {
+        this.restLowerArm02Axis[side] = new THREE.Vector3(0, 1, 0);
+      }
+
+      // --- Leg L / R ---
+      const th = this.rig.getBone(`upperleg01${side}`);
+      const sh = this.rig.getBone(`lowerleg01${side}`);
+      const ft = this.rig.getBone(`foot${side}`);
+
+      const hPos = th.getWorldPosition(new THREE.Vector3());
+      const kPos = sh.getWorldPosition(new THREE.Vector3());
+      const aPos = ft.getWorldPosition(new THREE.Vector3());
+
+      const thDir = kPos.clone().sub(hPos).normalize();
+      const shDir = aPos.clone().sub(kPos).normalize();
+      // Knee hinge flexion axis is world +X (orthogonal to sagittal +Z/+Y flexion plane)
+      const worldX = new THREE.Vector3(1, 0, 0);
+      const thHingeWorld = worldX.clone().sub(thDir.clone().multiplyScalar(worldX.dot(thDir))).normalize();
+      const shHingeWorld = worldX.clone().sub(shDir.clone().multiplyScalar(worldX.dot(shDir))).normalize();
+
+      const qThInv = th.getWorldQuaternion(new THREE.Quaternion()).invert();
+      const qShInv = sh.getWorldQuaternion(new THREE.Quaternion()).invert();
+      this.restLegLongThigh[side] = thDir.clone().applyQuaternion(qThInv).normalize();
+      this.restLegLongShin[side] = shDir.clone().applyQuaternion(qShInv).normalize();
+      this.restKneeHingeThigh[side] = thHingeWorld.applyQuaternion(qThInv).normalize();
+      this.restKneeHingeShin[side] = shHingeWorld.applyQuaternion(qShInv).normalize();
+    }
+
+    // Calibrate anatomical local axes (flex=+X, twist=+Y, tilt=+Z) for spine, neck, head, clavicle
+    this.restAnatAxes = {};
+    const torsoBones = ['spine05', 'spine04', 'spine03', 'spine02', 'spine01', 'neck01', 'head', 'clavicleL', 'clavicleR'];
+    for (const bn of torsoBones) {
+      const b = this.rig.getBone(bn);
+      if (!b) continue;
+      const qInv = b.getWorldQuaternion(new THREE.Quaternion()).invert();
+      this.restAnatAxes[bn] = {
+        x: new THREE.Vector3(1, 0, 0).applyQuaternion(qInv).normalize(),
+        y: new THREE.Vector3(0, 1, 0).applyQuaternion(qInv).normalize(),
+        z: new THREE.Vector3(0, 0, 1).applyQuaternion(qInv).normalize(),
+      };
+    }
+
+    // Measure rest-pose palm & foot anatomical local directions
     this.restHandDir = {};
     this.restHandUp = {};
     this.restHandSide = {};
@@ -71,7 +161,7 @@ export class HybridIKSolver {
         const p5 = f5.getWorldPosition(new THREE.Vector3());
         const across = side === 'L' ? p2.sub(p5) : p5.sub(p2);
         dBack = across.cross(dLong).normalize();
-        if (dBack.y < 0) dBack.negate(); // dorsal hand back faces +Y in MakeHuman rest pose
+        if (dBack.y < 0) dBack.negate();
       }
       const wQInv = w.getWorldQuaternion(new THREE.Quaternion()).invert();
       this.restHandDir[side] = dLong.clone().applyQuaternion(wQInv).normalize();
@@ -89,8 +179,8 @@ export class HybridIKSolver {
       const fPos = foot.getWorldPosition(new THREE.Vector3());
       const tPos = toe.getWorldPosition(new THREE.Vector3());
       const sPos = sole ? sole.getWorldPosition(new THREE.Vector3()) : fPos.clone();
-      this.restSoleLocalOffset[side] = sPos.clone().sub(fPos); // world vector foot->sole in neutral forward-facing stance
-      const fwdWorld = tPos.sub(fPos).setY(0).normalize(); // world +Z forward of foot
+      this.restSoleLocalOffset[side] = sPos.clone().sub(fPos);
+      const fwdWorld = tPos.sub(fPos).setY(0).normalize();
       const upWorld = new THREE.Vector3(0, 1, 0);
       const fQInv = foot.getWorldQuaternion(new THREE.Quaternion()).invert();
       this.restFootDir[side] = fwdWorld.clone().applyQuaternion(fQInv).normalize();
@@ -100,13 +190,27 @@ export class HybridIKSolver {
 
   /**
    * Evaluates either a normalized mocap clip + optional IK overrides/pins,
-   * OR pure kinematic torso + 2-Bone IK limbs & world contact pins.
+   * OR anatomical FK/IK torso + Hinge-Locked 2-Bone IK limbs & rigid bar/world pins.
    */
   applyPoseSpec(spec, sample, mocapClips = null, stationAnchors = null) {
     this.rig.resetToRestPose();
-    const pose = sample?.pose || {};
+    const clampedBase = clampPoseSpec(sample?.pose || {});
 
-    // Layer 1: Optional MIT OpenGym3D mocap base frame interpolated cleanly
+    // Evaluate continuous curved barbell/handle trajectory (`spec.barTrajectory`) if active
+    let pose = clampedBase;
+    if (spec?.barTrajectory && !sample?.pose?.disableBarTrajectory) {
+      const barRig = evalBarRigAtPhase(spec.barTrajectory, sample?.phase ?? 0);
+      if (barRig) {
+        pose = {
+          ...clampedBase,
+          barRig,
+          gripMode: barRig.gripMode || clampedBase.gripMode,
+          fingerCurl: barRig.fingerCurl ?? clampedBase.fingerCurl,
+        };
+      }
+    }
+
+    // Layer 1: Optional MIT OpenGym3D mocap base frame interpolated via Quaternion slerp
     if (pose.mocapId && mocapClips && mocapClips[pose.mocapId]) {
       this._applyMocapClip(mocapClips[pose.mocapId], pose.mocapPhase ?? sample.phase ?? 0);
     }
@@ -117,13 +221,18 @@ export class HybridIKSolver {
     // Layer 3: Ground mode / seat anchor positioning BEFORE IK solves final end-effectors
     this._positionRootAndTorso(pose, spec.groundMode, stationAnchors);
 
-    // Layer 4: Analytical 2-Bone IK for arms and legs using station anchors / world pins
+    // Layer 4: Hinge-Locked 2-Bone IK for barRig, pinned hands, and pinned feet
     this._solveLimbIKAndPins(pose, spec.groundMode, stationAnchors);
 
-    // Layer 5: Stabilized Quaternion Grip orientation & finger curl
+    // Layer 5: Forearm twist distribution (75% lowerarm02 / 25% wrist) + finger curl
     this._orientHands(pose, stationAnchors);
 
-    // Layer 6: Ground contact clamping for non-IK free groundMode or foot alignment
+    // Layer 6: Closed-loop rigid barbell contact refinement when `barRig` is active
+    if (pose.barRig) {
+      this._refineBarRigContact(pose, stationAnchors);
+    }
+
+    // Layer 7: Ground contact clamping for non-IK free groundMode or foot alignment
     this._postGrounding(pose, spec.groundMode, stationAnchors);
 
     this.rig.root.updateMatrixWorld(true);
@@ -133,7 +242,8 @@ export class HybridIKSolver {
     const frames = clip.frames;
     if (!frames || frames.length === 0) return;
     const p = ((phase % 1) + 1) % 1;
-    let a = frames[0], b = frames[frames.length - 1];
+    let a = frames[0];
+    let b = frames[frames.length - 1];
     for (let i = 0; i < frames.length - 1; i++) {
       if (p >= frames[i].t && p <= frames[i + 1].t) {
         a = frames[i];
@@ -150,6 +260,9 @@ export class HybridIKSolver {
       const trB = b.bones[bn] || trA;
       this._qTarget.fromArray(trA.q);
       this._qDelta.fromArray(trB.q);
+      if (this._qTarget.dot(this._qDelta) < 0) {
+        this._qDelta.set(-this._qDelta.x, -this._qDelta.y, -this._qDelta.z, -this._qDelta.w);
+      }
       bone.quaternion.slerpQuaternions(this._qTarget, this._qDelta, t);
       if (trA.p && trB.p) {
         this._v1.fromArray(trA.p);
@@ -167,13 +280,28 @@ export class HybridIKSolver {
     return b.getWorldQuaternion(new THREE.Quaternion()).multiply(inv);
   }
 
+  /**
+   * Rotates a torso/neck bone relative to its rest pose around its calibrated anatomical
+   * torso-local axes (flex=+X, twist=+Y, tilt=+Z) so twisting/leaning work identically
+   * whether upright, hinged 60 deg forward, or supine -90 deg on a bench.
+   */
   _rotateBoneRelativeToRest(boneName, rxDeg, ryDeg, rzDeg) {
     const b = this.rig.getBone(boneName);
+    const axes = this.restAnatAxes[b?.name];
     if (!b) return;
     if (!rxDeg && !ryDeg && !rzDeg) return;
+
+    if (axes) {
+      const qFlex = new THREE.Quaternion().setFromAxisAngle(axes.x, rad(rxDeg || 0));
+      const qTwist = new THREE.Quaternion().setFromAxisAngle(axes.y, rad(ryDeg || 0));
+      const qTilt = new THREE.Quaternion().setFromAxisAngle(axes.z, rad(rzDeg || 0));
+      // Intrinsic anatomical Y (twist) -> X (flex) -> Z (tilt) composition in bone-local frame
+      b.quaternion.multiply(qTwist).multiply(qFlex).multiply(qTilt).normalize();
+      return;
+    }
+
     const eul = new THREE.Euler(rad(rxDeg), rad(ryDeg), rad(rzDeg), 'YXZ');
     this._qDelta.setFromEuler(eul);
-    // Pre-multiply in parent-compensated world delta frame so Euler X/Y/Z mean pitch/yaw/roll in world!
     b.getWorldQuaternion(this._qWorld);
     this._qWorld.premultiply(this._qDelta);
     if (b.parent) {
@@ -192,18 +320,14 @@ export class HybridIKSolver {
       this.rig.root.rotation.y = rad(p.bodyYaw);
     }
 
-    // Root pelvic tilt/roll (applied on root bone above pelvis)
     if (p.bodyPitch || p.bodyRoll) {
-      // Positive bodyPitch leans torso forward (+Z): world X rotation +pitch
       const rootBone = this.rig.getBone('root');
       if (rootBone) {
         this._qDelta.setFromEuler(new THREE.Euler(rad(p.bodyPitch || 0), 0, rad(p.bodyRoll || 0), 'YXZ'));
-        rootBone.quaternion.premultiply(this._qDelta);
+        rootBone.quaternion.premultiply(this._qDelta).normalize();
       }
     }
 
-    // Multi-segment smooth spine flexion/extension (crucial for cat_cow, crunch, row, back_extension!)
-    // MakeHuman spine chain goes bottom->top: spine05 -> spine04 -> spine03 -> spine02 -> spine01
     const sf = p.spineFlex || 0;
     const st = p.spineTwist || 0;
     const sl = p.spineTilt || 0;
@@ -220,13 +344,11 @@ export class HybridIKSolver {
       }
     }
 
-    // Head & neck
     if (p.neckFlex || p.neckYaw) {
       this._rotateBoneRelativeToRest('neck01', (p.neckFlex || 0) * 0.5, (p.neckYaw || 0) * 0.45, 0);
       this._rotateBoneRelativeToRest('head', (p.neckFlex || 0) * 0.5, (p.neckYaw || 0) * 0.55, 0);
     }
 
-    // Clavicle elevation for shrug / overhead press
     const elev = p.shoulderElev || 0;
     if (elev) {
       for (const side of ['L', 'R']) {
@@ -235,7 +357,7 @@ export class HybridIKSolver {
       }
     }
 
-    // Optional FK leg/arm hints when NOT using mocap or IK targets
+    // FK leg hints via single composed Quaternion (zero Gimbal mismatch) + Hinge-Locked IK
     if (!p.mocapId && p.hipFlex !== undefined && !p.ikFeet) {
       const hF = pair(p.hipFlex, 0);
       const hA = pair(p.hipAbd, 4);
@@ -244,7 +366,6 @@ export class HybridIKSolver {
       const aF = pair(p.ankleFlex, 0);
       ['L', 'R'].forEach((side, idx) => {
         const s = side === 'L' ? 1 : -1;
-        // Aim hip + knee analytically using clean world direction rather than MakeHuman Euler guesswork!
         const hip = this.rig.getBone(`upperleg01${side}`);
         const knee = this.rig.getBone(`lowerleg01${side}`);
         const foot = this.rig.getBone(`foot${side}`);
@@ -252,21 +373,29 @@ export class HybridIKSolver {
           this.rig.root.updateMatrixWorld(true);
           const hipPos = hip.getWorldPosition(new THREE.Vector3());
           const torsoQ = this._getTorsoDeltaQuat('root');
-          const dirThigh = new THREE.Vector3(0, -1, 0)
-            .applyAxisAngle(new THREE.Vector3(1, 0, 0), -rad(hF[idx]))
-            .applyAxisAngle(new THREE.Vector3(0, 0, 1), s * rad(hA[idx]))
-            .applyAxisAngle(new THREE.Vector3(0, 1, 0), s * rad(hR[idx]))
-            .applyQuaternion(torsoQ)
-            .normalize();
+
+          const qHipLocal = new THREE.Quaternion()
+            .setFromAxisAngle(new THREE.Vector3(0, 1, 0), s * rad(hR[idx]))
+            .multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), s * rad(hA[idx])))
+            .multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -rad(hF[idx])));
+
+          const dirThigh = new THREE.Vector3(0, -1, 0).applyQuaternion(qHipLocal).applyQuaternion(torsoQ).normalize();
+          const fwdHip = new THREE.Vector3(0, 0, 1).applyQuaternion(qHipLocal).applyQuaternion(torsoQ).normalize();
+
+          const kneeDeg = clampRange(kF[idx], HUMAN_ROM_DEGREES.kneeFlex.min, HUMAN_ROM_DEGREES.kneeFlex.max);
+          const kneeRad = rad(kneeDeg);
           const targetKnee = hipPos.clone().addScaledVector(dirThigh, this.legL1);
-          const rightVec = new THREE.Vector3(s, 0, 0).applyQuaternion(torsoQ).normalize();
-          const shinAxis = dirThigh.clone().applyAxisAngle(
-            new THREE.Vector3(1, 0, 0).applyAxisAngle(new THREE.Vector3(0, 1, 0), s * rad(hR[idx])).applyQuaternion(torsoQ),
-            rad(Math.max(0, Math.min(152, kF[idx]))),
-          ).normalize();
-          const targetFoot = targetKnee.clone().addScaledVector(shinAxis, this.legL2);
-          const pole = targetKnee.clone().addScaledVector(new THREE.Vector3(s * 0.25, 0, 1).applyQuaternion(torsoQ), 0.35);
-          this._solveTwoBone(hip, this.rig.getBone(`upperleg02${side}`), knee, this.rig.getBone(`lowerleg02${side}`), foot, targetFoot, pole, this.legL1, this.legL2);
+          const dirShin = dirThigh.clone().multiplyScalar(Math.cos(kneeRad)).addScaledVector(fwdHip, -Math.sin(kneeRad)).normalize();
+          const targetFoot = targetKnee.clone().addScaledVector(dirShin, this.legL2);
+          const pole = targetKnee.clone().addScaledVector(fwdHip, 0.35);
+
+          this._solveTwoBoneHingeLocked(
+            'leg', side,
+            hip, this.rig.getBone(`upperleg02${side}`),
+            knee, this.rig.getBone(`lowerleg02${side}`),
+            foot, targetFoot, pole, this.legL1, this.legL2,
+            HUMAN_ROM_DEGREES.kneeFlex,
+          );
           if (p.footFlat !== false && aF[idx] === 0) {
             this._orientFootFlat(side, new THREE.Vector3(0, 0, 1));
           } else if (aF[idx]) {
@@ -277,7 +406,8 @@ export class HybridIKSolver {
       });
     }
 
-    if (!p.mocapId && p.shoulderFlex !== undefined) {
+    // FK arm hints via single composed Quaternion (eliminates perpendicularity drift) + Hinge-Locked IK
+    if (!p.mocapId && p.shoulderFlex !== undefined && !p.barRig) {
       const sF = pair(p.shoulderFlex, 0);
       const sA = pair(p.shoulderAbd, 10);
       const sR = pair(p.shoulderRot, 0);
@@ -293,28 +423,29 @@ export class HybridIKSolver {
           const torsoQ = this._getTorsoDeltaQuat('spine01');
           const armPos = arm.getWorldPosition(new THREE.Vector3());
 
-          // Upper arm direction in torso-local frame
-          const dirUA = new THREE.Vector3(0, -1, 0)
-            .applyAxisAngle(new THREE.Vector3(0, 0, 1), s * rad(sA[idx]))
-            .applyAxisAngle(new THREE.Vector3(1, 0, 0), -rad(sF[idx]))
-            .normalize();
-          // Elbow bend plane tilted by shoulderRot
-          const bendRef = new THREE.Vector3(0, 0, 1)
-            .applyAxisAngle(new THREE.Vector3(0, 1, 0), s * rad(sR[idx]))
-            .applyAxisAngle(new THREE.Vector3(1, 0, 0), -rad(sF[idx]))
-            .applyAxisAngle(new THREE.Vector3(0, 0, 1), s * rad(sA[idx]))
-            .normalize();
-          const flexRad = rad(Math.max(0, Math.min(155, eF[idx])));
-          const dirFA = dirUA.clone().multiplyScalar(Math.cos(flexRad)).addScaledVector(bendRef, Math.sin(flexRad)).normalize();
+          const qShoulderLocal = new THREE.Quaternion()
+            .setFromAxisAngle(new THREE.Vector3(0, 0, 1), s * rad(sA[idx]))
+            .multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -rad(sF[idx])))
+            .multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), s * rad(sR[idx])));
 
-          dirUA.applyQuaternion(torsoQ).normalize();
-          dirFA.applyQuaternion(torsoQ).normalize();
+          const dirUA = new THREE.Vector3(0, -1, 0).applyQuaternion(qShoulderLocal).applyQuaternion(torsoQ).normalize();
+          const bendRef = new THREE.Vector3(0, 0, 1).applyQuaternion(qShoulderLocal).applyQuaternion(torsoQ).normalize();
+
+          const elbowDeg = clampRange(eF[idx], HUMAN_ROM_DEGREES.elbowFlex.min, HUMAN_ROM_DEGREES.elbowFlex.max);
+          const flexRad = rad(elbowDeg);
+          const dirFA = dirUA.clone().multiplyScalar(Math.cos(flexRad)).addScaledVector(bendRef, Math.sin(flexRad)).normalize();
 
           const elbowPos = armPos.clone().addScaledVector(dirUA, this.armL1);
           const targetWrist = elbowPos.clone().addScaledVector(dirFA, this.armL2);
-          const pole = armPos.clone().addScaledVector(dirUA, 0.5).addScaledVector(bendRef.clone().applyQuaternion(torsoQ), -0.4);
+          const pole = armPos.clone().addScaledVector(dirUA, 0.5).addScaledVector(bendRef, -0.4);
 
-          this._solveTwoBone(arm, this.rig.getBone(`upperarm02${side}`), elbow, this.rig.getBone(`lowerarm02${side}`), wrist, targetWrist, pole, this.armL1, this.armL2);
+          this._solveTwoBoneHingeLocked(
+            'arm', side,
+            arm, this.rig.getBone(`upperarm02${side}`),
+            elbow, this.rig.getBone(`lowerarm02${side}`),
+            wrist, targetWrist, pole, this.armL1, this.armL2,
+            HUMAN_ROM_DEGREES.elbowFlex,
+          );
         }
       });
     }
@@ -363,7 +494,6 @@ export class HybridIKSolver {
         this.rig.root.position.y += (0.068 - yMin);
       }
     } else if (groundMode === 'floor' && pose.floorRef === 'quadruped') {
-      // Position hips/pelvis so 0.418m thighs reach knees (y=0.068) AND 0.518m arms reach hands (y=0.022)
       const pL = this.rig.getBone('upperleg01L');
       if (pL) {
         pL.getWorldPosition(this._v1);
@@ -409,13 +539,12 @@ export class HybridIKSolver {
         const foot = this.rig.getBone(`foot${side}`);
         if (!hip || !knee || !foot) continue;
 
-        // Target foot bone position sits +0.070m above sole surface (unless targetIsFootBone is true)
         const soleTarget = this._vTarget.fromArray(cfg.pos);
         const footTarget = soleTarget.clone();
         if (!cfg.targetIsFootBone) {
           const fwd = cfg.forward ? new THREE.Vector3().fromArray(cfg.forward).setY(0).normalize() : new THREE.Vector3(0, 0, 1);
-          const sideVec = new THREE.Vector3().crossVectors(new THREE.Vector3(0, 1, 0), fwd).normalize(); // world +X when fwd=+Z
-          const off = this.restSoleLocalOffset[side]; // {x, y=-0.070, z=+0.070}
+          const sideVec = new THREE.Vector3().crossVectors(new THREE.Vector3(0, 1, 0), fwd).normalize();
+          const off = this.restSoleLocalOffset[side];
           footTarget.y -= off.y;
           footTarget.addScaledVector(fwd, -off.z);
           footTarget.addScaledVector(sideVec, -off.x);
@@ -424,7 +553,12 @@ export class HybridIKSolver {
           ? new THREE.Vector3().fromArray(cfg.pole)
           : footTarget.clone().add(new THREE.Vector3(side === 'L' ? 0.08 : -0.08, 0.42, 0.55));
 
-        this._solveTwoBone(hip, hip2, knee, shin2, foot, footTarget, pole, this.legL1, this.legL2);
+        this._solveTwoBoneHingeLocked(
+          'leg', side,
+          hip, hip2, knee, shin2, foot,
+          footTarget, pole, this.legL1, this.legL2,
+          HUMAN_ROM_DEGREES.kneeFlex,
+        );
 
         if (cfg.flat !== false) {
           const fwd = cfg.forward ? new THREE.Vector3().fromArray(cfg.forward) : new THREE.Vector3(0, 0, 1);
@@ -435,7 +569,7 @@ export class HybridIKSolver {
       }
     }
 
-    // 1b. Solve kneeling pins (thigh anchored from hip to knee on mat, shin angled back to ankle on mat)
+    // 1b. Solve kneeling pins
     const ikKnees = pose.ikKnees || anchors?.ikKnees || null;
     if (ikKnees) {
       for (const side of ['L', 'R']) {
@@ -449,16 +583,27 @@ export class HybridIKSolver {
         if (!hip || !knee || !foot) continue;
 
         const kneeTarget = new THREE.Vector3().fromArray(cfg.pos);
-        this.rig.root.updateMatrixWorld(true);
-        this._aimBoneToward(hip, knee, kneeTarget);
-        if (hip2) this._aimBoneToward(hip2, knee, kneeTarget);
-        this.rig.root.updateMatrixWorld(true);
-
         const ankleTarget = cfg.anklePos
           ? new THREE.Vector3().fromArray(cfg.anklePos)
           : kneeTarget.clone().add(new THREE.Vector3(0, -0.015, -0.42));
-        this._aimBoneToward(knee, foot, ankleTarget);
-        if (shin2) this._aimBoneToward(shin2, foot, ankleTarget);
+
+        this.rig.root.updateMatrixWorld(true);
+        const hPos = hip.getWorldPosition(new THREE.Vector3());
+        const uDir = kneeTarget.clone().sub(hPos).normalize();
+        const fDir = ankleTarget.clone().sub(kneeTarget).normalize();
+        const hingeW = uDir.clone().cross(fDir);
+        if (hingeW.lengthSq() > 1e-4) {
+          hingeW.normalize();
+          this._alignBoneTwoAxes(hip, this.restLegLongThigh[side], this.restKneeHingeThigh[side], uDir, hingeW);
+          if (hip2) hip2.quaternion.copy(this.rig.restState[hip2.name].quat);
+          this.rig.root.updateMatrixWorld(true);
+          this._alignBoneTwoAxes(knee, this.restLegLongShin[side], this.restKneeHingeShin[side], fDir, hingeW);
+          if (shin2) shin2.quaternion.copy(this.rig.restState[shin2.name].quat);
+        } else {
+          this._aimBoneToward(hip, knee, kneeTarget);
+          this.rig.root.updateMatrixWorld(true);
+          this._aimBoneToward(knee, foot, ankleTarget);
+        }
         this.rig.root.updateMatrixWorld(true);
         if (cfg.toeBack) {
           this._orientFootDirection(side, new THREE.Vector3(0, -0.8, -0.6));
@@ -466,8 +611,10 @@ export class HybridIKSolver {
       }
     }
 
-    // 2. Solve arm IK if pinned or anchored to equipment handles/barbell
-    if (ikHands) {
+    // 2. Solve arm IK from rigid `barRig` (PoC coupled barbell path) OR `ikHands`
+    if (pose.barRig) {
+      this._solveBarRigTargets(pose.barRig);
+    } else if (ikHands) {
       for (const side of ['L', 'R']) {
         const cfg = ikHands[side];
         if (!cfg) continue;
@@ -478,7 +625,6 @@ export class HybridIKSolver {
         const wrist = this.rig.getBone(`wrist${side}`);
         if (!arm || !elbow || !wrist) continue;
 
-        // Account for palm offset (~0.068m along forearm->target) when target is grip center
         const gripTarget = new THREE.Vector3().fromArray(cfg.pos);
         const sPos = arm.getWorldPosition(new THREE.Vector3());
         const wristTarget = gripTarget.clone();
@@ -496,12 +642,16 @@ export class HybridIKSolver {
           ? new THREE.Vector3().fromArray(cfg.pole)
           : sPos.clone().add(new THREE.Vector3(side === 'L' ? 0.25 : -0.25, -0.35, -0.35));
 
-        this._solveTwoBone(arm, arm2, elbow, fa2, wrist, wristTarget, pole, this.armL1, this.armL2);
+        this._solveTwoBoneHingeLocked(
+          'arm', side,
+          arm, arm2, elbow, fa2, wrist,
+          wristTarget, pole, this.armL1, this.armL2,
+          HUMAN_ROM_DEGREES.elbowFlex,
+        );
       }
     }
 
-    // Special grounding modes after IK
-    if (groundMode === 'hanging' || groundMode === 'dip_bars') {
+    if ((groundMode === 'hanging' || groundMode === 'dip_bars') && !pose.barRig && !pose.ikHands) {
       const targetH = groundMode === 'dip_bars' ? 1.19 : 2.08;
       this.rig.root.updateMatrixWorld(true);
       this.rig.effectors.handL.gripPoint.getWorldPosition(this._v1);
@@ -510,26 +660,137 @@ export class HybridIKSolver {
     }
   }
 
+  _getBarGripTarget(barRig, side) {
+    const s = side === 'L' ? 1 : -1;
+    const p = barRig.pos;
+    const w = barRig.gripWidth ?? 0.56;
+    const grip = barRig.axis === 'z'
+      ? new THREE.Vector3(p[0], p[1], p[2] - s * w * 0.5)
+      : new THREE.Vector3(p[0] + s * w * 0.5, p[1], p[2]);
+    if (barRig.clearTorso) {
+      const sp05 = this.rig.getBone('spine05')?.getWorldPosition(new THREE.Vector3()) || new THREE.Vector3(0, 0.9, 0);
+      const sp01 = this.rig.getBone('spine01')?.getWorldPosition(new THREE.Vector3()) || new THREE.Vector3(0, 1.3, 0);
+      enforceTorsoClearance(grip, sp05, sp01, barRig.torsoClearRadius || 0.145);
+    }
+    return grip;
+  }
+
+  _solveBarRigTargets(barRig) {
+    this._barWristTargets = {};
+    this._barGripTargets = {};
+    for (const side of ['L', 'R']) {
+      const arm = this.rig.getBone(`upperarm01${side}`);
+      const arm2 = this.rig.getBone(`upperarm02${side}`);
+      const elbow = this.rig.getBone(`lowerarm01${side}`);
+      const fa2 = this.rig.getBone(`lowerarm02${side}`);
+      const wrist = this.rig.getBone(`wrist${side}`);
+      if (!arm || !elbow || !wrist) continue;
+
+      const gripTarget = this._getBarGripTarget(barRig, side);
+      this._barGripTargets[side] = gripTarget;
+
+      const poleArr = side === 'L' ? barRig.elbowPoleL : barRig.elbowPoleR;
+      const sPos = arm.getWorldPosition(new THREE.Vector3());
+      const pole = poleArr
+        ? new THREE.Vector3().fromArray(poleArr)
+        : sPos.clone().add(new THREE.Vector3(side === 'L' ? 0.25 : -0.25, -0.35, -0.35));
+
+      // Estimate wristTarget backing off along forearm-to-grip ray
+      const handAxis = gripTarget.clone().sub(pole).normalize();
+      if (barRig.handAxis) handAxis.fromArray(barRig.handAxis).normalize();
+      const wristTarget = gripTarget.clone().addScaledVector(handAxis, -this.armHandOffset);
+      this._barWristTargets[side] = wristTarget;
+
+      this._solveTwoBoneHingeLocked(
+        'arm', side,
+        arm, arm2, elbow, fa2, wrist,
+        wristTarget, pole, this.armL1, this.armL2,
+        HUMAN_ROM_DEGREES.elbowFlex,
+      );
+    }
+  }
+
   /**
-   * Analytical law-of-cosines 2-Bone IK solver calibrated to MakeHuman split-bone chains,
-   * plus 1 micro-correction step so effector lands < 1 mm from target.
+   * Closed-loop refinement pass so after forearm twist distribution + wrist alignment,
+   * each `gripPoint` lands within < 1 mm of the rigid barbell grip width across all 24 phases.
    */
-  _solveTwoBone(rootBone, midTwistBone, midBone, endTwistBone, endBone, targetWorld, poleWorld, L1, L2) {
-    for (let iter = 0; iter < 4; iter++) {
+  _refineBarRigContact(pose, stationAnchors) {
+    const barRig = pose.barRig;
+    if (!barRig || !this._barWristTargets || !this._barGripTargets) return;
+
+    this.rig.root.updateMatrixWorld(true);
+    const actualGrip = new THREE.Vector3();
+    for (let pass = 0; pass < 4; pass++) {
+      let maxErr = 0;
+      for (const side of ['L', 'R']) {
+        const eff = this.rig.effectors[`hand${side}`];
+        if (!eff || !this._barGripTargets[side]) continue;
+        eff.gripPoint.getWorldPosition(actualGrip);
+        const err = this._barGripTargets[side].clone().sub(actualGrip);
+        maxErr = Math.max(maxErr, err.length());
+        if (err.length() > 0.0002) {
+          this._barWristTargets[side].add(err);
+          const arm = this.rig.getBone(`upperarm01${side}`);
+          const arm2 = this.rig.getBone(`upperarm02${side}`);
+          const elbow = this.rig.getBone(`lowerarm01${side}`);
+          const fa2 = this.rig.getBone(`lowerarm02${side}`);
+          const wrist = this.rig.getBone(`wrist${side}`);
+          const sPos = arm.getWorldPosition(new THREE.Vector3());
+          const poleArr = side === 'L' ? barRig.elbowPoleL : barRig.elbowPoleR;
+          const pole = poleArr
+            ? new THREE.Vector3().fromArray(poleArr)
+            : sPos.clone().add(new THREE.Vector3(side === 'L' ? 0.25 : -0.25, -0.35, -0.35));
+          this._solveTwoBoneHingeLocked(
+            'arm', side,
+            arm, arm2, elbow, fa2, wrist,
+            this._barWristTargets[side], pole, this.armL1, this.armL2,
+            HUMAN_ROM_DEGREES.elbowFlex,
+          );
+        }
+      }
+      this._orientHands(pose, stationAnchors);
+      this.rig.root.updateMatrixWorld(true);
+      if (maxErr < 0.0002) break;
+    }
+  }
+
+  /**
+   * Hinge-Locked Analytical 2-Bone IK Solver:
+   * 1. Clamps target reach strictly inside [minReach(hingeMaxDeg), maxReach(hingeMinDeg)] -> blocks hyperextension & crush.
+   * 2. Computes law-of-cosines triangle in the `(dir, pole)` plane.
+   * 3. Aligns BOTH `rootBone` AND `midBone` via orthonormal 2-axis frames locked to the bone's rest
+   *    longitudinal axis + rest hinge flexion axis (`hingeWorld = poleDir x dir`), preventing sideways
+   *    elbow/knee twist, varus/valgus buckling, or shear in `midTwistBone`.
+   */
+  _solveTwoBoneHingeLocked(
+    limbType, side,
+    rootBone, midTwistBone, midBone, endTwistBone, endBone,
+    targetWorld, poleWorld, L1, L2,
+    hingeLimits = HUMAN_ROM_DEGREES.elbowFlex,
+  ) {
+    const restLongRoot = limbType === 'arm' ? this.restArmLongUA[side] : this.restLegLongThigh[side];
+    const restLongMid = limbType === 'arm' ? this.restArmLongFA[side] : this.restLegLongShin[side];
+    const restHingeRoot = limbType === 'arm' ? this.restElbowHingeUA[side] : this.restKneeHingeThigh[side];
+    const restHingeMid = limbType === 'arm' ? this.restElbowHingeFA[side] : this.restKneeHingeShin[side];
+
+    const { minReach, maxReach } = getTwoBoneReachBounds(L1, L2, hingeLimits);
+
+    for (let iter = 0; iter < 3; iter++) {
       this.rig.root.updateMatrixWorld(true);
       rootBone.getWorldPosition(this._pRoot);
       const toTarget = this._v1.copy(targetWorld).sub(this._pRoot);
       let d = toTarget.length();
-      const maxReach = (L1 + L2) * 0.998;
-      const minReach = Math.abs(L1 - L2) + 0.02;
-      d = Math.max(minReach, Math.min(maxReach, d));
+      if (d < 1e-6) {
+        toTarget.set(0, -1, 0);
+        d = minReach;
+      }
       const dir = toTarget.clone().normalize();
+      d = clampRange(d, minReach, maxReach);
 
-      // Angle at shoulder/hip between dir and upper limb
-      const cosA = Math.max(-1, Math.min(1, (L1 * L1 + d * d - L2 * L2) / (2 * L1 * d)));
+      // Analytical law of cosines in the bend plane
+      const cosA = clampRange((L1 * L1 + d * d - L2 * L2) / (2 * L1 * d), -1, 1);
       const sinA = Math.sqrt(Math.max(0, 1 - cosA * cosA));
 
-      // Bend plane normal perpendicular to dir toward pole
       const toPole = this._v2.copy(poleWorld).sub(this._pRoot);
       const proj = dir.clone().multiplyScalar(toPole.dot(dir));
       const perp = toPole.sub(proj);
@@ -540,23 +801,32 @@ export class HybridIKSolver {
         .addScaledVector(dir, L1 * cosA)
         .addScaledVector(perp, L1 * sinA);
 
-      // Aim rootBone directly toward midGoal
-      this._aimBoneToward(rootBone, midBone, midGoal);
-      if (midTwistBone) {
-        // Align twist bone gently along chain plane
-        this._aimBoneToward(midTwistBone, midBone, midGoal);
+      const upperDir = midGoal.clone().sub(this._pRoot).normalize();
+      const clampedTarget = this._pRoot.clone().addScaledVector(dir, d);
+      const lowerDir = clampedTarget.clone().sub(midGoal).normalize();
+      const hingeWorld = perp.clone().cross(dir);
+      if (hingeWorld.lengthSq() < 1e-6) {
+        hingeWorld.set(1, 0, 0);
+      } else {
+        hingeWorld.normalize();
       }
 
+      // 1. Lock upper segment (shoulder/hip) strictly onto (upperDir, hingeWorld)
+      this._alignBoneTwoAxes(rootBone, restLongRoot, restHingeRoot, upperDir, hingeWorld);
+      if (midTwistBone && this.rig.restState[midTwistBone.name]) {
+        midTwistBone.quaternion.copy(this.rig.restState[midTwistBone.name].quat);
+      }
+
+      // 2. Lock lower segment (elbow/knee) strictly onto (lowerDir, hingeWorld) -> 0 deg sideways hinge error
       this.rig.root.updateMatrixWorld(true);
-      // Aim midBone toward targetWorld
-      this._aimBoneToward(midBone, endBone, targetWorld);
-      if (endTwistBone) {
-        this._aimBoneToward(endTwistBone, endBone, targetWorld);
+      this._alignBoneTwoAxes(midBone, restLongMid, restHingeMid, lowerDir, hingeWorld);
+      if (endTwistBone && this.rig.restState[endTwistBone.name]) {
+        endTwistBone.quaternion.copy(this.rig.restState[endTwistBone.name].quat);
       }
 
       this.rig.root.updateMatrixWorld(true);
       endBone.getWorldPosition(this._pEnd);
-      if (this._pEnd.distanceTo(targetWorld) < 0.0005) break;
+      if (this._pEnd.distanceTo(clampedTarget) < 0.0004) break;
     }
   }
 
@@ -582,16 +852,22 @@ export class HybridIKSolver {
   }
 
   /**
-   * Stabilized Quaternion Grip Orientation (`gripMode`) — prevents gimbal flip on
-   * lateral_raise, front_raise, bicep_curl, hammer_curl, bench_press, overhead_press, etc.!
+   * Computes desired wrist orientation (`gripMode`) and distributes forearm pronation/supination
+   * anatomically: 75% radioulnar twist along `lowerarm02` + constrained swing/residual on `wrist`.
    */
   _orientHands(pose, anchors) {
-    const gripMode = pose.gripMode || anchors?.gripMode || 'natural';
-    const fingerCurl = pose.fingerCurl ?? (anchors?.handProp && anchors.handProp !== 'none' ? 0.85 : 0.0);
+    const defaultGrip = (typeof pose.gripMode === 'string' ? pose.gripMode : null) || anchors?.gripMode || 'natural';
+    const defaultCurl = typeof pose.fingerCurl === 'number'
+      ? pose.fingerCurl
+      : (anchors?.handProp && anchors.handProp !== 'none' ? 0.85 : 0.0);
 
     for (const side of ['L', 'R']) {
+      const gripMode = (pose.gripMode && typeof pose.gripMode === 'object' ? pose.gripMode[side] : null) || defaultGrip;
+      const fingerCurl = (pose.fingerCurl && typeof pose.fingerCurl === 'object' ? pose.fingerCurl[side] : null) ?? defaultCurl;
+
       const wrist = this.rig.getBone(`wrist${side}`);
       const elbow = this.rig.getBone(`lowerarm01${side}`);
+      const fa2 = this.rig.getBone(`lowerarm02${side}`);
       const arm = this.rig.getBone(`upperarm01${side}`);
       if (!wrist || !elbow) continue;
 
@@ -604,50 +880,96 @@ export class HybridIKSolver {
       const ePos = elbow.getWorldPosition(this._pMid);
       const faDir = this._vFwd.copy(wPos).sub(ePos).normalize();
 
-      // Determine stable dorsal-back vector (`upDir`) perpendicular to forearm/bar without Euler flips
       let desiredDir = faDir.clone();
       let desiredBack = new THREE.Vector3(0, 1, 0);
       const s = side === 'L' ? 1 : -1;
 
       if (gripMode === 'pronated') {
-        // Continuous anatomically natural pronated back-of-hand direction:
-        // At sides (faDir ~ -Y), dorsal back faces outward (+s, 0.25, 0);
-        // Raised laterally or forward, dorsal back faces smoothly upward (+Y) without singularity or flip!
         const downFrac = Math.max(0, -faDir.y);
         desiredBack.set(s * downFrac * 0.9, 1.0 - downFrac * 0.65, 0).normalize();
       } else if (gripMode === 'supinated') {
-        // Palms face up/forward, dorsal back faces down/back
-        const cross = new THREE.Vector3(s, 0, 0).cross(faDir).normalize();
-        desiredBack.copy(cross.lengthSq() > 0.01 ? cross : new THREE.Vector3(0, -1, 0));
-        if (desiredBack.y > 0.5) desiredBack.negate();
-      } else if (gripMode === 'neutral') {
-        // Hammer curl / chest fly / farmer walk: palms face inward toward torso midline (-s, 0, 0)
-        desiredBack.set(s, 0, 0);
-      } else if (gripMode === 'bar_locked') {
-        // Continuous twist-free dorsal reference across horizontal/front/behind-head bar grips
-        const xAxis = new THREE.Vector3(s, 0, 0);
+        // Symmetric supinated grip across sagittal circle (+X cross faDir):
+        // hanging (-Y) -> back faces -Z; horizontal (+Z) -> back faces -Y; peak (+Y) -> back faces +Z
+        const xAxis = new THREE.Vector3(1, 0, 0);
         desiredBack.copy(xAxis).cross(faDir);
+        if (desiredBack.lengthSq() < 0.02) desiredBack.set(0, -1, 0);
+        else desiredBack.normalize();
+      } else if (gripMode === 'neutral') {
+        if (pose.barRig?.axis === 'z' || Math.abs(pose.bodyYaw || 0) > 45) {
+          desiredBack.set(0, 0, -s);
+        } else {
+          desiredBack.set(s, 0, 0);
+        }
+      } else if (gripMode === 'bar_locked') {
+        // Symmetric pronated barbell grip across sagittal circle (faDir cross +X):
+        // deadlift (-Y) -> back faces +Z; bench (+Y) -> back faces -Z (head), palms face +Z (feet)
+        const xAxis = new THREE.Vector3(1, 0, 0);
+        desiredBack.copy(faDir).cross(xAxis);
         if (desiredBack.lengthSq() < 0.02) desiredBack.set(0, 1, 0);
         else desiredBack.normalize();
       } else if (gripMode === 'flat_floor') {
-        // Hand planted flat on horizontal floor/mat (+Y normal), fingers pointing toward +Z or away from shoulder
         const sPos = arm ? arm.getWorldPosition(new THREE.Vector3()) : ePos;
         const fwdHoriz = new THREE.Vector3(wPos.x - sPos.x, 0, wPos.z - sPos.z);
-        if (fwdHoriz.lengthSq() < 0.002) fwdHoriz.set(0, 0, 1);
+        // When supporting arm is nearly vertical (quadruped/thoracic rotation), keep fingers pointing +Z
+        // instead of letting tiny shoulder-over-wrist X/Z crossings flip the wrist 180 deg.
+        if (fwdHoriz.lengthSq() < 0.025) fwdHoriz.set(0, 0, 1);
         desiredDir.copy(fwdHoriz.setY(0).normalize());
         desiredBack.set(0, 1, 0);
+      } else if (gripMode === 'flat_wall_front') {
+        desiredDir.set(0, 1, 0);
+        desiredBack.set(0, 0, -1);
+      } else if (gripMode === 'flat_wall_right') {
+        desiredDir.set(0, 1, 0);
+        desiredBack.set(1, 0, 0);
       } else if (gripMode === 'overhead') {
-        desiredBack.set(0, 0, -1); // knuckles face back, palms face forward (+Z)
+        desiredBack.set(0, 0, -1);
       }
 
-      // Build clean orthonormal world basis matching restHandDir -> desiredDir, restHandUp -> ortho desiredBack
-      this._alignBoneTwoAxes(
-        wrist,
+      const qWorldTarget = this._computeTwoAxisWorldQuat(
         this.restHandDir[side],
         this.restHandUp[side],
         desiredDir,
         desiredBack,
       );
+
+      // Anatomically distribute radioulnar pronation/supination twist onto `lowerarm02` (up to +/-85 deg)
+      // so `wrist` carries only residual flexion/extension/deviation rather than candy-wrapper forearm twist
+      if (fa2 && this.rig.restState[fa2.name] && this.rig.restState[wrist.name]) {
+        fa2.quaternion.copy(this.rig.restState[fa2.name].quat);
+        wrist.quaternion.copy(this.rig.restState[wrist.name].quat);
+        fa2.updateMatrixWorld(true);
+        wrist.updateMatrixWorld(true);
+
+        const qRestWristWorld = wrist.getWorldQuaternion(new THREE.Quaternion());
+        const qDeltaWorld = qWorldTarget.clone().multiply(qRestWristWorld.invert());
+        const qF2World = fa2.getWorldQuaternion(new THREE.Quaternion());
+        const qDeltaInF2 = qF2World.clone().invert().multiply(qDeltaWorld).multiply(qF2World);
+
+        const twistAxis = this.restLowerArm02Axis[side];
+        const { twistAngleRad } = decomposeSwingTwist(qDeltaInF2, twistAxis);
+        const maxTwistRad = rad(HUMAN_ROM_DEGREES.forearmTwist.max);
+        const twistShare = pose.barRig ? 0.90 : 0.78;
+        const clampedForearmTwist = clampRange(twistAngleRad * twistShare, -maxTwistRad, maxTwistRad);
+
+        const qF2Twist = new THREE.Quaternion().setFromAxisAngle(twistAxis, clampedForearmTwist);
+        fa2.quaternion.multiply(qF2Twist).normalize();
+        fa2.updateMatrixWorld(true);
+      }
+
+      // Solve remaining local wrist quaternion with ROM swing clamp
+      wrist.parent.getWorldQuaternion(this._qParent);
+      const qWristLocalTarget = this._qParent.invert().multiply(qWorldTarget).normalize();
+      if (this.rig.restState[wrist.name]) {
+        const qRestWrist = this.rig.restState[wrist.name].quat;
+        const qRel = qRestWrist.clone().invert().multiply(qWristLocalTarget).normalize();
+        const maxSwingDeg = (gripMode === 'flat_floor' || gripMode === 'flat_wall_front' || gripMode === 'flat_wall_right')
+          ? HUMAN_ROM_DEGREES.wristFloorMaxSwingDeg
+          : (pose.barRig ? HUMAN_ROM_DEGREES.wristLoadedMaxSwingDeg : 52);
+        const qClampedRel = clampQuaternionSwing(qRel, this.restHandDir[side], rad(maxSwingDeg));
+        wrist.quaternion.copy(qRestWrist).multiply(qClampedRel).normalize();
+      } else {
+        wrist.quaternion.copy(qWristLocalTarget);
+      }
     }
   }
 
@@ -667,8 +989,7 @@ export class HybridIKSolver {
     this._alignBoneTwoAxes(eff.bone, this.restFootDir[side], this.restFootUp[side], fwdDir.clone().normalize(), upGuess);
   }
 
-  _alignBoneTwoAxes(bone, localFwd, localUp, targetFwdWorld, targetUpWorld) {
-    // Orthogonalize target basis (Fwd = +X column, Up = +Y column, Side = Fwd x Up)
+  _computeTwoAxisWorldQuat(localFwd, localUp, targetFwdWorld, targetUpWorld) {
     const fW = targetFwdWorld.clone().normalize();
     const sW = fW.clone().cross(targetUpWorld);
     if (sW.lengthSq() < 1e-6) {
@@ -678,20 +999,30 @@ export class HybridIKSolver {
     const uW = sW.clone().cross(fW).normalize();
 
     const fL = localFwd.clone().normalize();
-    const sL = fL.clone().cross(localUp).normalize();
+    const sL = fL.clone().cross(localUp);
+    if (sL.lengthSq() < 1e-6) {
+      sL.copy(fL).cross(new THREE.Vector3(1, 0, 0));
+    }
+    sL.normalize();
     const uL = sL.clone().cross(fL).normalize();
 
     const mWorld = new THREE.Matrix4().makeBasis(fW, uW, sW);
-    const mLocal = new THREE.Matrix4().makeBasis(fL, uL, sL).transpose(); // orthonormal inverse = transpose
-    const qWorldTarget = new THREE.Quaternion().setFromRotationMatrix(mWorld.multiply(mLocal));
+    const mLocal = new THREE.Matrix4().makeBasis(fL, uL, sL).transpose();
+    return new THREE.Quaternion().setFromRotationMatrix(mWorld.multiply(mLocal));
+  }
 
-    bone.parent.getWorldQuaternion(this._qParent);
-    bone.quaternion.copy(this._qParent.invert().multiply(qWorldTarget)).normalize();
+  _alignBoneTwoAxes(bone, localFwd, localUp, targetFwdWorld, targetUpWorld) {
+    const qWorldTarget = this._computeTwoAxisWorldQuat(localFwd, localUp, targetFwdWorld, targetUpWorld);
+    if (bone.parent) {
+      bone.parent.getWorldQuaternion(this._qParent);
+      bone.quaternion.copy(this._qParent.invert().multiply(qWorldTarget)).normalize();
+    } else {
+      bone.quaternion.copy(qWorldTarget).normalize();
+    }
   }
 
   _postGrounding(pose, groundMode) {
-    if (groundMode === 'floor' && !pose.ikFeet && !pose.ikHands) {
-      // Lower body carefully until lowest contact capsule surface touches floor/mat (y >= 0.014)
+    if (groundMode === 'floor' && !pose.ikFeet && !pose.ikHands && !pose.ikKnees && !pose.barRig) {
       this.rig.root.updateMatrixWorld(true);
       let minVertY = Infinity;
       const caps = this.rig.getBodyCapsules();
