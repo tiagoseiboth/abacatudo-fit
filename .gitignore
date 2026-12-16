@@ -17,3 +17,8 @@ keystore/
 *.apk
 *.aab
 *.py
+.env
+.cache/
+scripts/node_modules/
+validation_report_121.json
+

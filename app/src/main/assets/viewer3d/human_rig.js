@@ -78,6 +78,7 @@ export class HumanRig {
 
     this.primaryMuscle = 'chest';
     this.secondaryMuscles = [];
+    this.activeMuscleSide = 'both';
     this.updateMuscleIntensity(0.4);
 
     // Scratch vectors/quaternions for zero-GC queries
@@ -211,6 +212,7 @@ export class HumanRig {
     this.shoeMask = new Float32Array(count);
     this.soleMask = new Float32Array(count);
     this.hairMask = new Float32Array(count);
+    this.vertexSide = new Int8Array(count);
 
     const smoothStep = (e0, e1, v) => {
       const t = Math.max(0, Math.min(1, (v - e0) / (e1 - e0 || 1e-5)));
@@ -227,6 +229,18 @@ export class HumanRig {
       let best = 0;
       for (let k = 1; k < 4; k++) if (ws[k] > ws[best]) best = k;
       const bn = bones[is[best]]?.name || '';
+
+      if (bn.endsWith('L')) {
+        this.vertexSide[i] = 1;
+      } else if (bn.endsWith('R')) {
+        this.vertexSide[i] = -1;
+      } else if (x > 0.003) {
+        this.vertexSide[i] = 1;
+      } else if (x < -0.003) {
+        this.vertexSide[i] = -1;
+      } else {
+        this.vertexSide[i] = 0;
+      }
 
       // Wardrobe / footwear / top-of-head / eye-socket matte clay classification
       if (y <= 0.010 && (bn.startsWith('foot') || bn.startsWith('toe'))) {
@@ -324,9 +338,11 @@ export class HumanRig {
     this.updateMuscleIntensity(0.4);
   }
 
-  setActiveMuscles(primaryMuscle, secondaryMuscles = [], intensity = 0.5) {
+  setActiveMuscles(primaryMuscle, secondaryMuscles = [], intensity = 0.5, activeSide = 'both', highlightMuscles = null) {
     this.primaryMuscle = primaryMuscle || 'chest';
     this.secondaryMuscles = Array.isArray(secondaryMuscles) ? secondaryMuscles : [];
+    this.activeMuscleSide = activeSide === 'L' || activeSide === 'R' ? activeSide : 'both';
+    this.highlightMusclesOverride = Array.isArray(highlightMuscles) && highlightMuscles.length > 0 ? highlightMuscles : null;
     this.updateMuscleIntensity(intensity);
   }
 
@@ -336,10 +352,14 @@ export class HumanRig {
     const arr = col.array;
     const n = this.vertCount;
 
-    const pMask = this.muscleMasks[this.primaryMuscle] || null;
-    const sMasks = this.secondaryMuscles.map((m) => this.muscleMasks[m]).filter(Boolean);
-    const isCardio = this.primaryMuscle === 'cardio';
-    const isMobility = this.primaryMuscle === 'mobility';
+    const pMask = this.highlightMusclesOverride
+      ? null
+      : (this.muscleMasks[this.primaryMuscle] || null);
+    const sMasks = this.highlightMusclesOverride
+      ? this.highlightMusclesOverride.map((m) => this.muscleMasks[m]).filter(Boolean)
+      : this.secondaryMuscles.map((m) => this.muscleMasks[m]).filter(Boolean);
+    const isCardio = !this.highlightMusclesOverride && this.primaryMuscle === 'cardio';
+    const isMobility = !this.highlightMusclesOverride && this.primaryMuscle === 'mobility';
 
     // Boosted saturation cleanly synchronized with activation phase
     const pGain = 0.65 + pulse * 0.35;
@@ -371,10 +391,17 @@ export class HumanRig {
         b += (this.hairColor.b - b) * hw;
       }
 
-      const pw = pMask ? pMask[i] : 0;
+      let pw = pMask ? pMask[i] : 0;
       let sw = 0;
       for (let k = 0; k < sMasks.length; k++) {
         if (sMasks[k][i] > sw) sw = sMasks[k][i];
+      }
+
+      const sideMismatch = (this.activeMuscleSide === 'L' && this.vertexSide[i] <= 0) ||
+                           (this.activeMuscleSide === 'R' && this.vertexSide[i] >= 0);
+      if (sideMismatch) {
+        pw = 0;
+        sw = 0;
       }
 
       if (pw > 0.02) {
@@ -398,13 +425,16 @@ export class HumanRig {
           const w = cw * (0.45 + pulse * 0.35);
           r += (cardioR - r) * w; g += (cardioG - g) * w; b += (cardioB - b) * w;
         }
-      } else if (isMobility) {
-        const mw = Math.max(
+      } else if (isMobility && !sideMismatch) {
+        let mw = Math.max(
           this.muscleMasks.core[i],
           this.muscleMasks.back[i],
           this.muscleMasks.shoulders[i] * 0.85,
           this.muscleMasks.posterior_glutes[i] * 0.85,
         );
+        if (this.activeMuscleSide !== 'both') {
+          mw = Math.max(mw, this.muscleMasks.quads[i], this.muscleMasks.forearms[i]);
+        }
         if (mw > 0.05) {
           const w = mw * (0.45 + pulse * 0.35);
           r += (mobR - r) * w; g += (mobG - g) * w; b += (mobB - b) * w;
@@ -467,13 +497,23 @@ export class HumanRig {
   getBoneWorldPosition(boneName, target) {
     switch (boneName) {
       case 'handL':
+      case 'gripL':
         this.effectors.handL.gripPoint.getWorldPosition(target);
         break;
       case 'handR':
+      case 'gripR':
         this.effectors.handR.gripPoint.getWorldPosition(target);
         break;
       case 'elbowR':
         this.getBone('lowerarm01R').getWorldPosition(target);
+        break;
+      case 'kneeL':
+        this.getBone('lowerleg01L').getWorldPosition(target);
+        break;
+      case 'dorsalSpine':
+      case 'spine02':
+        this.getBone('spine02').getWorldPosition(target);
+        target.y += 0.05;
         break;
       case 'pelvis':
         this.getBone('spine05').getWorldPosition(target);

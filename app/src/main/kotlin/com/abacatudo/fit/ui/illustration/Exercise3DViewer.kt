@@ -399,6 +399,7 @@ fun Exercise3DWebCanvas(
 
     val payloadJson = remember(
         exercise.id,
+        exercise.slug,
         exercise.illustrationKey,
         exercise.primaryMuscle,
         exercise.secondaryMuscles,

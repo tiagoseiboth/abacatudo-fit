@@ -1,12 +1,14 @@
 import * as THREE from './vendor/three.module.js';
 import {
   HUMAN_ROM_DEGREES,
+  SCAPULOHUMERAL_RHYTHM,
   clampPoseSpec,
   clampRange,
   getTwoBoneReachBounds,
   decomposeSwingTwist,
   clampQuaternionSwing,
   enforceTorsoClearance,
+  radToDeg,
 } from './joint_constraints.js';
 import { evalBarRigAtPhase } from './biomech_interpolator.js';
 
@@ -37,6 +39,7 @@ export class HybridIKSolver {
     this._qWorld = new THREE.Quaternion();
     this._qDelta = new THREE.Quaternion();
     this._qTarget = new THREE.Quaternion();
+    this.lastScapulaElevDeg = { L: 0, R: 0 };
 
     this._calibrateRestPose();
   }
@@ -221,10 +224,31 @@ export class HybridIKSolver {
     // Layer 3: Ground mode / seat anchor positioning BEFORE IK solves final end-effectors
     this._positionRootAndTorso(pose, spec.groundMode, stationAnchors);
 
+    // Optional back-bar hand pin for squat / good-morning variants (`barbell_back`)
+    if (pose.pinHandsToBackBar && !pose.barRig) {
+      this.rig.root.updateMatrixWorld(true);
+      const bp = this.rig.getBackBarAnchorPosition(this._v1);
+      const hw = pose.backBarGripHalfW ?? 0.37;
+      pose = {
+        ...pose,
+        barRig: {
+          pos: [bp.x, bp.y, bp.z],
+          gripWidth: hw * 2,
+          gripMode: pose.gripMode || 'bar_locked',
+          fingerCurl: pose.fingerCurl ?? 0.94,
+          elbowPoleL: [bp.x + hw + 0.08, bp.y - 0.34, bp.z - 0.16],
+          elbowPoleR: [bp.x - hw - 0.08, bp.y - 0.34, bp.z - 0.16],
+        },
+      };
+    }
+
     // Layer 4: Hinge-Locked 2-Bone IK for barRig, pinned hands, and pinned feet
     this._solveLimbIKAndPins(pose, spec.groundMode, stationAnchors);
 
-    // Layer 5: Forearm twist distribution (75% lowerarm02 / 25% wrist) + finger curl
+    // Layer 4b: Scapulohumeral rhythm (1 deg clavicle upward rotation per 3 deg arm elevation > 30 deg) + arm re-lock
+    this._applyScapulohumeralRhythm(pose, spec.groundMode, stationAnchors);
+
+    // Layer 5: Forearm twist distribution (75-90% lowerarm02 / residual wrist) + wristFlex + finger curl
     this._orientHands(pose, stationAnchors);
 
     // Layer 6: Closed-loop rigid barbell contact refinement when `barRig` is active
@@ -344,9 +368,37 @@ export class HybridIKSolver {
       }
     }
 
+    // Thoracic-only rotation (keeps lumbar + pelvis locked in Open Book / World's Greatest)
+    const tt = p.thoracicTwist || 0;
+    if (tt) {
+      for (const [sn, w] of [['spine03', 0.22], ['spine02', 0.38], ['spine01', 0.40]]) {
+        this._rotateBoneRelativeToRest(sn, 0, tt * w, 0);
+      }
+    }
+
     if (p.neckFlex || p.neckYaw) {
       this._rotateBoneRelativeToRest('neck01', (p.neckFlex || 0) * 0.5, (p.neckYaw || 0) * 0.45, 0);
       this._rotateBoneRelativeToRest('head', (p.neckFlex || 0) * 0.5, (p.neckYaw || 0) * 0.55, 0);
+    }
+
+    // Subtle chin retraction clearance for vertical bar pass (027 overhead press)
+    const headRetract = clampRange(p.headRetractZ || 0, -0.06, 0.04);
+    if (Math.abs(headRetract) > 0.001) {
+      const neckBone = this.rig.getBone('neck01');
+      const neckAxes = this.restAnatAxes?.neck01;
+      if (neckBone && neckAxes) {
+        neckBone.position.addScaledVector(neckAxes.z, headRetract);
+      }
+      this._rotateBoneRelativeToRest('neck01', headRetract * 220, 0, 0);
+    }
+
+    // Posterior scapular retraction (bench press / rows)
+    const retract = p.scapulaRetract || 0;
+    if (retract) {
+      for (const side of ['L', 'R']) {
+        const s = side === 'L' ? 1 : -1;
+        this._rotateBoneRelativeToRest(`clavicle${side}`, 0, -s * retract, 0);
+      }
     }
 
     const elev = p.shoulderElev || 0;
@@ -358,13 +410,14 @@ export class HybridIKSolver {
     }
 
     // FK leg hints via single composed Quaternion (zero Gimbal mismatch) + Hinge-Locked IK
-    if (!p.mocapId && p.hipFlex !== undefined && !p.ikFeet) {
+    if (!p.mocapId && p.hipFlex !== undefined) {
       const hF = pair(p.hipFlex, 0);
       const hA = pair(p.hipAbd, 4);
       const hR = pair(p.hipRot, 0);
       const kF = pair(p.kneeFlex, 4);
       const aF = pair(p.ankleFlex, 0);
       ['L', 'R'].forEach((side, idx) => {
+        if (p.ikFeet?.[side]) return;
         const s = side === 'L' ? 1 : -1;
         const hip = this.rig.getBone(`upperleg01${side}`);
         const knee = this.rig.getBone(`lowerleg01${side}`);
@@ -374,10 +427,19 @@ export class HybridIKSolver {
           const hipPos = hip.getWorldPosition(new THREE.Vector3());
           const torsoQ = this._getTorsoDeltaQuat('root');
 
-          const qHipLocal = new THREE.Quaternion()
-            .setFromAxisAngle(new THREE.Vector3(0, 1, 0), s * rad(hR[idx]))
-            .multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), s * rad(hA[idx])))
-            .multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -rad(hF[idx])));
+          let qHipLocal;
+          if (p.hipAbdWorldY) {
+            // Seated hip abduction/adduction: rotate horizontal thigh+vertical shin unit around world +Y
+            qHipLocal = new THREE.Quaternion()
+              .setFromAxisAngle(new THREE.Vector3(0, 1, 0), s * rad(hA[idx]))
+              .multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -rad(hF[idx])))
+              .multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), s * rad(hR[idx])));
+          } else {
+            qHipLocal = new THREE.Quaternion()
+              .setFromAxisAngle(new THREE.Vector3(0, 1, 0), s * rad(hR[idx]))
+              .multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), s * rad(hA[idx])))
+              .multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -rad(hF[idx])));
+          }
 
           const dirThigh = new THREE.Vector3(0, -1, 0).applyQuaternion(qHipLocal).applyQuaternion(torsoQ).normalize();
           const fwdHip = new THREE.Vector3(0, 0, 1).applyQuaternion(qHipLocal).applyQuaternion(torsoQ).normalize();
@@ -396,7 +458,11 @@ export class HybridIKSolver {
             foot, targetFoot, pole, this.legL1, this.legL2,
             HUMAN_ROM_DEGREES.kneeFlex,
           );
-          if (p.footFlat !== false && aF[idx] === 0) {
+          if (p.hipAbdWorldY) {
+            const flatFwd = new THREE.Vector3(fwdHip.x, 0, fwdHip.z);
+            if (flatFwd.lengthSq() < 1e-4) flatFwd.set(0, 0, 1);
+            this._orientFootFlat(side, flatFwd.normalize());
+          } else if (p.footFlat !== false && aF[idx] === 0) {
             this._orientFootFlat(side, new THREE.Vector3(0, 0, 1));
           } else if (aF[idx]) {
             const toeFwd = new THREE.Vector3(0, Math.sin(rad(aF[idx])), Math.cos(rad(aF[idx]))).normalize();
@@ -407,50 +473,54 @@ export class HybridIKSolver {
     }
 
     // FK arm hints via single composed Quaternion (eliminates perpendicularity drift) + Hinge-Locked IK
-    if (!p.mocapId && p.shoulderFlex !== undefined && !p.barRig) {
-      const sF = pair(p.shoulderFlex, 0);
-      const sA = pair(p.shoulderAbd, 10);
-      const sR = pair(p.shoulderRot, 0);
-      const eF = pair(p.elbowFlex, 10);
-      ['L', 'R'].forEach((side, idx) => {
-        if (p.ikHands?.[side]) return;
-        const arm = this.rig.getBone(`upperarm01${side}`);
-        const elbow = this.rig.getBone(`lowerarm01${side}`);
-        const wrist = this.rig.getBone(`wrist${side}`);
-        if (arm && elbow && wrist) {
-          this.rig.root.updateMatrixWorld(true);
-          const s = side === 'L' ? 1 : -1;
-          const torsoQ = this._getTorsoDeltaQuat('spine01');
-          const armPos = arm.getWorldPosition(new THREE.Vector3());
-
-          const qShoulderLocal = new THREE.Quaternion()
-            .setFromAxisAngle(new THREE.Vector3(0, 0, 1), s * rad(sA[idx]))
-            .multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -rad(sF[idx])))
-            .multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), s * rad(sR[idx])));
-
-          const dirUA = new THREE.Vector3(0, -1, 0).applyQuaternion(qShoulderLocal).applyQuaternion(torsoQ).normalize();
-          const bendRef = new THREE.Vector3(0, 0, 1).applyQuaternion(qShoulderLocal).applyQuaternion(torsoQ).normalize();
-
-          const elbowDeg = clampRange(eF[idx], HUMAN_ROM_DEGREES.elbowFlex.min, HUMAN_ROM_DEGREES.elbowFlex.max);
-          const flexRad = rad(elbowDeg);
-          const dirFA = dirUA.clone().multiplyScalar(Math.cos(flexRad)).addScaledVector(bendRef, Math.sin(flexRad)).normalize();
-
-          const elbowPos = armPos.clone().addScaledVector(dirUA, this.armL1);
-          const targetWrist = elbowPos.clone().addScaledVector(dirFA, this.armL2);
-          const pole = armPos.clone().addScaledVector(dirUA, 0.5).addScaledVector(bendRef, -0.4);
-
-          this._solveTwoBoneHingeLocked(
-            'arm', side,
-            arm, this.rig.getBone(`upperarm02${side}`),
-            elbow, this.rig.getBone(`lowerarm02${side}`),
-            wrist, targetWrist, pole, this.armL1, this.armL2,
-            HUMAN_ROM_DEGREES.elbowFlex,
-          );
-        }
-      });
-    }
+    this._solveFkArms(p);
 
     this.rig.root.updateMatrixWorld(true);
+  }
+
+  _solveFkArms(p) {
+    if (p.mocapId || p.shoulderFlex === undefined || p.barRig) return;
+    const pair = (v, def = 0) => (Array.isArray(v) ? [v[0] ?? def, v[1] ?? def] : [v ?? def, v ?? def]);
+    const sF = pair(p.shoulderFlex, 0);
+    const sA = pair(p.shoulderAbd, 10);
+    const sR = pair(p.shoulderRot, 0);
+    const eF = pair(p.elbowFlex, 10);
+    ['L', 'R'].forEach((side, idx) => {
+      if (p.ikHands?.[side]) return;
+      const arm = this.rig.getBone(`upperarm01${side}`);
+      const elbow = this.rig.getBone(`lowerarm01${side}`);
+      const wrist = this.rig.getBone(`wrist${side}`);
+      if (arm && elbow && wrist) {
+        this.rig.root.updateMatrixWorld(true);
+        const s = side === 'L' ? 1 : -1;
+        const torsoQ = this._getTorsoDeltaQuat('spine01');
+        const armPos = arm.getWorldPosition(new THREE.Vector3());
+
+        const qShoulderLocal = new THREE.Quaternion()
+          .setFromAxisAngle(new THREE.Vector3(0, 0, 1), s * rad(sA[idx]))
+          .multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -rad(sF[idx])))
+          .multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), s * rad(sR[idx])));
+
+        const dirUA = new THREE.Vector3(0, -1, 0).applyQuaternion(qShoulderLocal).applyQuaternion(torsoQ).normalize();
+        const bendRef = new THREE.Vector3(0, 0, 1).applyQuaternion(qShoulderLocal).applyQuaternion(torsoQ).normalize();
+
+        const elbowDeg = clampRange(eF[idx], HUMAN_ROM_DEGREES.elbowFlex.min, HUMAN_ROM_DEGREES.elbowFlex.max);
+        const flexRad = rad(elbowDeg);
+        const dirFA = dirUA.clone().multiplyScalar(Math.cos(flexRad)).addScaledVector(bendRef, Math.sin(flexRad)).normalize();
+
+        const elbowPos = armPos.clone().addScaledVector(dirUA, this.armL1);
+        const targetWrist = elbowPos.clone().addScaledVector(dirFA, this.armL2);
+        const pole = armPos.clone().addScaledVector(dirUA, 0.5).addScaledVector(bendRef, -0.4);
+
+        this._solveTwoBoneHingeLocked(
+          'arm', side,
+          arm, this.rig.getBone(`upperarm02${side}`),
+          elbow, this.rig.getBone(`lowerarm02${side}`),
+          wrist, targetWrist, pole, this.armL1, this.armL2,
+          HUMAN_ROM_DEGREES.elbowFlex,
+        );
+      }
+    });
   }
 
   _positionRootAndTorso(pose, groundMode, anchors) {
@@ -467,7 +537,14 @@ export class HybridIKSolver {
       return;
     }
 
-    if (groundMode === 'bench_flat') {
+    if (pose.seatPelvisY != null || anchors?.seatPelvisY != null) {
+      pelvis.getWorldPosition(this._v1);
+      const targetY = pose.seatPelvisY ?? anchors.seatPelvisY;
+      this.rig.root.position.y += (targetY - this._v1.y);
+      if (anchors?.seatPelvisZ != null && pose.rootPos?.[2] == null) {
+        this.rig.root.position.z += (anchors.seatPelvisZ - this._v1.z);
+      }
+    } else if (groundMode === 'bench_flat') {
       pelvis.getWorldPosition(this._v1);
       this.rig.root.position.y += (0.555 - this._v1.y);
     } else if (groundMode === 'bench_seated') {
@@ -501,7 +578,7 @@ export class HybridIKSolver {
       }
     } else if (groundMode === 'treadmill') {
       this._snapLowestFootToY(0.135);
-    } else if (groundMode === 'feet' && !pose.ikFeet) {
+    } else if (groundMode === 'feet' && !pose.ikFeet && !pose.skipGroundSnap) {
       this._snapLowestFootToY(0.0);
     }
     this.rig.root.updateMatrixWorld(true);
@@ -611,44 +688,11 @@ export class HybridIKSolver {
       }
     }
 
-    // 2. Solve arm IK from rigid `barRig` (PoC coupled barbell path) OR `ikHands`
+    // 2. Solve arm IK from rigid `barRig` (coupled barbell path) OR `ikHands`
     if (pose.barRig) {
       this._solveBarRigTargets(pose.barRig);
     } else if (ikHands) {
-      for (const side of ['L', 'R']) {
-        const cfg = ikHands[side];
-        if (!cfg) continue;
-        const arm = this.rig.getBone(`upperarm01${side}`);
-        const arm2 = this.rig.getBone(`upperarm02${side}`);
-        const elbow = this.rig.getBone(`lowerarm01${side}`);
-        const fa2 = this.rig.getBone(`lowerarm02${side}`);
-        const wrist = this.rig.getBone(`wrist${side}`);
-        if (!arm || !elbow || !wrist) continue;
-
-        const gripTarget = new THREE.Vector3().fromArray(cfg.pos);
-        const sPos = arm.getWorldPosition(new THREE.Vector3());
-        const wristTarget = gripTarget.clone();
-        if (!cfg.targetIsWrist) {
-          if (pose.gripMode === 'flat_floor' || cfg.flatFloor) {
-            wristTarget.y += 0.015;
-          } else {
-            const handAxis = gripTarget.clone().sub(sPos).normalize();
-            if (cfg.handAxis) handAxis.fromArray(cfg.handAxis).normalize();
-            wristTarget.addScaledVector(handAxis, -this.armHandOffset);
-          }
-        }
-
-        const pole = cfg.pole
-          ? new THREE.Vector3().fromArray(cfg.pole)
-          : sPos.clone().add(new THREE.Vector3(side === 'L' ? 0.25 : -0.25, -0.35, -0.35));
-
-        this._solveTwoBoneHingeLocked(
-          'arm', side,
-          arm, arm2, elbow, fa2, wrist,
-          wristTarget, pole, this.armL1, this.armL2,
-          HUMAN_ROM_DEGREES.elbowFlex,
-        );
-      }
+      this._solveIkHands(pose, ikHands);
     }
 
     if ((groundMode === 'hanging' || groundMode === 'dip_bars') && !pose.barRig && !pose.ikHands) {
@@ -656,6 +700,110 @@ export class HybridIKSolver {
       this.rig.root.updateMatrixWorld(true);
       this.rig.effectors.handL.gripPoint.getWorldPosition(this._v1);
       this.rig.root.position.y += (targetH - this._v1.y);
+      this.rig.root.updateMatrixWorld(true);
+    }
+  }
+
+  _solveIkHands(pose, ikHands) {
+    for (const side of ['L', 'R']) {
+      const cfg = ikHands[side];
+      if (!cfg) continue;
+      const arm = this.rig.getBone(`upperarm01${side}`);
+      const arm2 = this.rig.getBone(`upperarm02${side}`);
+      const elbow = this.rig.getBone(`lowerarm01${side}`);
+      const fa2 = this.rig.getBone(`lowerarm02${side}`);
+      const wrist = this.rig.getBone(`wrist${side}`);
+      if (!arm || !elbow || !wrist) continue;
+
+      const gripTarget = new THREE.Vector3().fromArray(cfg.pos);
+      const sPos = arm.getWorldPosition(new THREE.Vector3());
+      const wristTarget = gripTarget.clone();
+      if (!cfg.targetIsWrist) {
+        if (pose.gripMode === 'flat_floor' || cfg.flatFloor) {
+          wristTarget.y += 0.015;
+        } else {
+          const handAxis = gripTarget.clone().sub(sPos).normalize();
+          if (cfg.handAxis) handAxis.fromArray(cfg.handAxis).normalize();
+          wristTarget.addScaledVector(handAxis, -this.armHandOffset);
+        }
+      }
+
+      const pole = cfg.pole
+        ? new THREE.Vector3().fromArray(cfg.pole)
+        : sPos.clone().add(new THREE.Vector3(side === 'L' ? 0.25 : -0.25, -0.35, -0.35));
+
+      this._solveTwoBoneHingeLocked(
+        'arm', side,
+        arm, arm2, elbow, fa2, wrist,
+        wristTarget, pole, this.armL1, this.armL2,
+        HUMAN_ROM_DEGREES.elbowFlex,
+      );
+    }
+  }
+
+  /**
+   * Automatic Scapulohumeral Rhythm (Spec Sec 1.3):
+   * For every 3 deg of humeral elevation above 30 deg, elevate `clavicleL/R` by 1 deg (up to 26 deg),
+   * then re-solve the IK/FK arm chains so hands stay anchored on bars/handles/floor.
+   */
+  _applyScapulohumeralRhythm(pose, groundMode, anchors) {
+    if (pose.mocapId || pose.scapularRhythmScale === 0 || (pose.shoulderElev && Math.abs(pose.shoulderElev) > 0.0005)) {
+      const explicitDeg = Math.abs(pose.shoulderElev || 0) * 280;
+      this.lastScapulaElevDeg = { L: explicitDeg, R: explicitDeg };
+      return;
+    }
+
+    this.rig.root.updateMatrixWorld(true);
+    const torsoQ = this._getTorsoDeltaQuat('spine01');
+    const torsoDown = new THREE.Vector3(0, -1, 0).applyQuaternion(torsoQ).normalize();
+    const scale = pose.scapularRhythmScale ?? 1.0;
+
+    let anyElevated = false;
+    const uaPos = new THREE.Vector3();
+    const faPos = new THREE.Vector3();
+    const elevOut = { L: 0, R: 0 };
+
+    for (const side of ['L', 'R']) {
+      const ua = this.rig.getBone(`upperarm01${side}`);
+      const fa = this.rig.getBone(`lowerarm01${side}`);
+      if (!ua || !fa) continue;
+      ua.getWorldPosition(uaPos);
+      fa.getWorldPosition(faPos);
+      const uDir = faPos.sub(uaPos);
+      if (uDir.lengthSq() < 1e-6) continue;
+      uDir.normalize();
+      const elevDeg = radToDeg(Math.acos(clampRange(uDir.dot(torsoDown), -1, 1)));
+      const clavDeg = clampRange(
+        (elevDeg - SCAPULOHUMERAL_RHYTHM.thresholdDeg) * SCAPULOHUMERAL_RHYTHM.ratio,
+        0,
+        SCAPULOHUMERAL_RHYTHM.maxClavicleElevDeg,
+      ) * scale;
+      elevOut[side] = clavDeg;
+      if (clavDeg > 0.25) {
+        const s = side === 'L' ? 1 : -1;
+        this._rotateBoneRelativeToRest(`clavicle${side}`, 0, 0, s * clavDeg);
+        anyElevated = true;
+      }
+    }
+    this.lastScapulaElevDeg = elevOut;
+
+    if (anyElevated) {
+      this.rig.root.updateMatrixWorld(true);
+      const ikHands = pose.ikHands || anchors?.ikHands || null;
+      if (pose.barRig) {
+        this._solveBarRigTargets(pose.barRig);
+      } else if (ikHands) {
+        this._solveIkHands(pose, ikHands);
+      }
+      if (!pose.barRig && pose.shoulderFlex !== undefined) {
+        this._solveFkArms(pose);
+      }
+      if ((groundMode === 'hanging' || groundMode === 'dip_bars') && !pose.barRig && !pose.ikHands) {
+        const targetH = groundMode === 'dip_bars' ? 1.19 : 2.08;
+        this.rig.root.updateMatrixWorld(true);
+        this.rig.effectors.handL.gripPoint.getWorldPosition(this._v1);
+        this.rig.root.position.y += (targetH - this._v1.y);
+      }
       this.rig.root.updateMatrixWorld(true);
     }
   }
@@ -872,7 +1020,18 @@ export class HybridIKSolver {
       if (!wrist || !elbow) continue;
 
       this.rig.setFingerCurl(side, fingerCurl);
-      if (gripMode === 'natural' && !pose.mocapId) continue;
+      const wristFlexRaw = Array.isArray(pose.wristFlex)
+        ? (side === 'L' ? pose.wristFlex[0] : pose.wristFlex[1])
+        : (pose.wristFlex || 0);
+      const wristFlexDeg = clampRange(wristFlexRaw || 0, HUMAN_ROM_DEGREES.wristFlex.min, HUMAN_ROM_DEGREES.wristFlex.max);
+
+      if (gripMode === 'natural' && !pose.mocapId) {
+        if (Math.abs(wristFlexDeg) > 0.2) {
+          const qWF = new THREE.Quaternion().setFromAxisAngle(this.restHandSide[side], -rad(wristFlexDeg));
+          wrist.quaternion.multiply(qWF).normalize();
+        }
+        continue;
+      }
       if (pose.mocapId && !pose.forceGripMode) continue;
 
       this.rig.root.updateMatrixWorld(true);
@@ -884,7 +1043,25 @@ export class HybridIKSolver {
       let desiredBack = new THREE.Vector3(0, 1, 0);
       const s = side === 'L' ? 1 : -1;
 
-      if (gripMode === 'pronated') {
+      if (gripMode === 'twist_fk') {
+        const twistRaw = Array.isArray(pose.forearmTwist)
+          ? (side === 'L' ? pose.forearmTwist[0] : pose.forearmTwist[1])
+          : (pose.forearmTwist || 0);
+        const twistDeg = clampRange(twistRaw || 0, HUMAN_ROM_DEGREES.forearmTwist.min, HUMAN_ROM_DEGREES.forearmTwist.max);
+        // Base neutral reference projected orthogonal to forearm axis
+        const xAxis = new THREE.Vector3(1, 0, 0);
+        const neutralBack = new THREE.Vector3(s, 0, 0).sub(faDir.clone().multiplyScalar(faDir.x * s));
+        if (neutralBack.lengthSq() < 0.02) {
+          neutralBack.copy(xAxis).cross(faDir);
+        }
+        neutralBack.normalize();
+        const supBack = xAxis.clone().cross(faDir);
+        if (supBack.lengthSq() < 0.02) supBack.set(0, -1, 0);
+        else supBack.normalize();
+        // Rotate neutralBack toward supBack (+90 deg) or away (-90 deg pronated) around faDir
+        const alignSign = neutralBack.clone().cross(supBack).dot(faDir) >= 0 ? 1 : -1;
+        desiredBack.copy(neutralBack).applyAxisAngle(faDir, alignSign * rad(twistDeg)).normalize();
+      } else if (gripMode === 'pronated') {
         const downFrac = Math.max(0, -faDir.y);
         desiredBack.set(s * downFrac * 0.9, 1.0 - downFrac * 0.65, 0).normalize();
       } else if (gripMode === 'supinated') {
@@ -970,6 +1147,11 @@ export class HybridIKSolver {
       } else {
         wrist.quaternion.copy(qWristLocalTarget);
       }
+
+      if (Math.abs(wristFlexDeg) > 0.2) {
+        const qWF = new THREE.Quaternion().setFromAxisAngle(this.restHandSide[side], -rad(wristFlexDeg));
+        wrist.quaternion.multiply(qWF).normalize();
+      }
     }
   }
 
@@ -1022,7 +1204,7 @@ export class HybridIKSolver {
   }
 
   _postGrounding(pose, groundMode) {
-    if (groundMode === 'floor' && !pose.ikFeet && !pose.ikHands && !pose.ikKnees && !pose.barRig) {
+    if (groundMode === 'floor' && ((!pose.ikFeet && !pose.ikHands && !pose.ikKnees && !pose.barRig) || pose.floorContactSnap)) {
       this.rig.root.updateMatrixWorld(true);
       let minVertY = Infinity;
       const caps = this.rig.getBodyCapsules();

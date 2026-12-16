@@ -61,10 +61,41 @@ class Exercise3DRegistryTest {
         assertEquals("bench_press_flat", resolved)
 
         val json = Exercise3DRegistry.buildPayloadJson(custom)
+        assertTrue(json.contains("\"exerciseSlug\":\"custom_01\""))
         assertTrue(json.contains("\"illustrationKey\":\"bench_press_flat\""))
         assertTrue(json.contains("\"primaryMuscle\":\"chest\""))
         assertTrue(json.contains("\"triceps\""))
         assertTrue(json.contains("\"shoulders\""))
+    }
+
+    @Test
+    fun jsDedicatedSpecsCoverEverySharedCatalogVariantAndAll121Slugs() {
+        val candidatesSpecs = listOf(
+            File("src/main/assets/viewer3d/exercise_specs_121.js"),
+            File("app/src/main/assets/viewer3d/exercise_specs_121.js"),
+        )
+        val specsFile = candidatesSpecs.firstOrNull { it.exists() }
+            ?: error("Could not locate exercise_specs_121.js from ${File(".").absolutePath}")
+
+        val text = specsFile.readText(Charsets.UTF_8)
+        val exercises = ExerciseCatalogSeed.all
+        assertEquals(121, exercises.size)
+
+        val uniqueSlugs = exercises.map { it.slug }.distinct()
+        assertEquals("All 121 catalog slugs must be unique", 121, uniqueSlugs.size)
+
+        val missingBuildersByKey = exercises
+            .groupBy { it.illustrationKey }
+            .filter { it.value.size > 1 }
+            .mapNotNull { (key, group) ->
+                val dedicatedCount = group.count { ex ->
+                    Regex("""\b${Regex.escape(ex.slug)}\s*:\s*\(\)\s*=>""").containsMatchIn(text)
+                }
+                if (dedicatedCount != group.size - 1) {
+                    "$key expected ${group.size - 1} builders, found $dedicatedCount"
+                } else null
+            }
+        assertEquals("Every shared group must have dedicated builders for all non-base variants", emptyList<String>(), missingBuildersByKey)
     }
 
     @Test

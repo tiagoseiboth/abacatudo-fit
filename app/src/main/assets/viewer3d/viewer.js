@@ -217,6 +217,7 @@ class Fit3DViewerApp {
     const secondary = secRaw ? secRaw.split(',').map((s) => s.trim()).filter(Boolean) : [];
     const name = q.get('name') || '';
     const equip = q.get('equipment') || '';
+    const slug = q.get('slug') || '';
     const theme = q.get('theme') || 'light';
 
     this.pendingTheme = { isDark: theme === 'dark' };
@@ -226,6 +227,7 @@ class Fit3DViewerApp {
       secondaryMuscles: secondary,
       exerciseName: name,
       equipmentText: equip,
+      exerciseSlug: slug,
     };
 
     if (q.has('preset')) {
@@ -301,16 +303,24 @@ class Fit3DViewerApp {
       trailPts = [];
       const steps = 36;
       const v = new THREE.Vector3();
+      const off = spec.trailOffset ? new THREE.Vector3().fromArray(spec.trailOffset) : null;
       for (let i = 0; i <= steps; i++) {
         const s = sampleSpecAtPhase(spec, i / steps);
         this.solver.applyPoseSpec(spec, s, this.mocapClips, stationAnchors);
         this.rig.getBoneWorldPosition(spec.trailBone, v);
+        if (off) v.add(off);
         trailPts.push(v.clone());
       }
       this.equipment.buildForSpec(spec.equipment, trailPts);
     }
 
-    this.rig.setActiveMuscles(this.primaryMuscle, this.secondaryMuscles, 0.35);
+    this.rig.setActiveMuscles(
+      this.primaryMuscle,
+      this.secondaryMuscles,
+      0.35,
+      spec.activeMuscleSide || 'both',
+      spec.highlightMuscles || null,
+    );
     if (!this.pendingPreset) {
       this.setCameraPreset(spec.defaultPreset || 'iso', false);
     }
@@ -364,15 +374,18 @@ class Fit3DViewerApp {
       return;
     }
     const p = PRESETS[presetName] || PRESETS.iso;
-    const dist = (presetName !== 'top' && this.activeSpec?.cameraDist) ? this.activeSpec.cameraDist : p.dist;
-    const targetY = (presetName !== 'top' && this.activeSpec?.cameraTargetY != null) ? this.activeSpec.cameraTargetY : p.targetY;
-    this.orbit.goalTheta = p.theta;
-    this.orbit.goalPhi = p.phi;
+    const ov = this.activeSpec?.cameraPresetOverrides?.[presetName];
+    const dist = ov?.dist ?? ((presetName !== 'top' && this.activeSpec?.cameraDist) ? this.activeSpec.cameraDist : p.dist);
+    const targetY = ov?.targetY ?? ((presetName !== 'top' && this.activeSpec?.cameraTargetY != null) ? this.activeSpec.cameraTargetY : p.targetY);
+    const theta = ov?.theta ?? p.theta;
+    const phi = ov?.phi ?? p.phi;
+    this.orbit.goalTheta = theta;
+    this.orbit.goalPhi = phi;
     this.orbit.goalDist = dist;
     this.orbit.goalTargetY = targetY;
     if (immediate) {
-      this.orbit.theta = p.theta;
-      this.orbit.phi = p.phi;
+      this.orbit.theta = theta;
+      this.orbit.phi = phi;
       this.orbit.dist = dist;
       this.orbit.targetY = targetY;
     }

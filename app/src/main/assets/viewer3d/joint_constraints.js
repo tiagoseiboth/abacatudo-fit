@@ -10,20 +10,20 @@ const RAD2DEG = 180 / Math.PI;
 export const HUMAN_ROM_DEGREES = Object.freeze({
   // Strict 1-DOF hinge joints (no negative hyperextension, no inward mesh crush)
   elbowFlex: { min: 2, max: 145 },
-  kneeFlex: { min: 2, max: 142 },
+  kneeFlex: { min: 2, max: 140 },
 
-  // Radioulnar pronation (-) / supination (+), split 75% lowerarm02 + 25% wrist
+  // Radioulnar pronation (-) / supination (+), split 75-90% lowerarm02 + residual wrist
   forearmTwist: { min: -85, max: 85 },
 
-  // Wrist flexion/extension & radial/ulnar deviation
-  wristFlex: { min: -55, max: 60 },
+  // Wrist flexion (+ palmar) / extension (- dorsal) & radial/ulnar deviation
+  wristFlex: { min: -75, max: 75 },
   wristDev: { min: -25, max: 20 },
   wristLoadedMaxSwingDeg: 18,
   wristFloorMaxSwingDeg: 78,
 
   // Ball-and-socket glenohumeral & hip limits
-  shoulderFlex: { min: -55, max: 175 },
-  shoulderAbd: { min: -15, max: 172 },
+  shoulderFlex: { min: -65, max: 178 },
+  shoulderAbd: { min: -15, max: 175 },
   shoulderRot: { min: -75, max: 90 },
 
   hipFlex: { min: -30, max: 128 },
@@ -31,14 +31,21 @@ export const HUMAN_ROM_DEGREES = Object.freeze({
   hipRot: { min: -40, max: 50 },
 
   // Trunk & neck stability limits
-  spineFlex: { min: -30, max: 42 },
-  spineTwist: { min: -42, max: 42 },
+  spineFlex: { min: -30, max: 58 },
+  spineTwist: { min: -75, max: 75 },
+  thoracicTwist: { min: -75, max: 75 },
   spineTilt: { min: -28, max: 28 },
 
   neckFlex: { min: -35, max: 40 },
   neckYaw: { min: -65, max: 65 },
 
-  ankleFlex: { min: -42, max: 28 },
+  ankleFlex: { min: -45, max: 45 },
+});
+
+export const SCAPULOHUMERAL_RHYTHM = Object.freeze({
+  thresholdDeg: 30,
+  ratio: 1 / 3,
+  maxClavicleElevDeg: 18,
 });
 
 const POSE_ANGLE_LIMITS = {
@@ -54,6 +61,7 @@ const POSE_ANGLE_LIMITS = {
   hipRot: HUMAN_ROM_DEGREES.hipRot,
   spineFlex: HUMAN_ROM_DEGREES.spineFlex,
   spineTwist: HUMAN_ROM_DEGREES.spineTwist,
+  thoracicTwist: HUMAN_ROM_DEGREES.thoracicTwist,
   spineTilt: HUMAN_ROM_DEGREES.spineTilt,
   neckFlex: HUMAN_ROM_DEGREES.neckFlex,
   neckYaw: HUMAN_ROM_DEGREES.neckYaw,

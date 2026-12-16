@@ -24,6 +24,7 @@ data class Exercise3DPayload(
     val secondaryMuscles: List<String>,
     val exerciseName: String,
     val equipmentText: String,
+    val exerciseSlug: String = "",
 )
 
 @Serializable
@@ -98,6 +99,7 @@ object Exercise3DRegistry {
         secondaryMuscles = exercise.secondaryMuscles.map { it.rawValue },
         exerciseName = exercise.name,
         equipmentText = exercise.equipment,
+        exerciseSlug = exercise.slug,
     )
 
     fun buildPayloadJson(exercise: Exercise): String =

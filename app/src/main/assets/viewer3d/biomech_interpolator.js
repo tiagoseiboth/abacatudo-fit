@@ -84,17 +84,55 @@ export function buildTempoTimeline({
   topPauseSec = 0.4,
   startsAtTop = true,
 } = {}) {
-  const total = Math.max(0.5, eccentricSec + bottomPauseSec + concentricSec + topPauseSec);
+  const e = Math.max(0.05, Number(eccentricSec) || 0);
+  const bp = Math.max(0, Number(bottomPauseSec) || 0);
+  const c = Math.max(0.05, Number(concentricSec) || 0);
+  const tp = Math.max(0, Number(topPauseSec) || 0);
+  const total = Math.max(0.5, e + bp + c + tp);
+  const tempoStr = `${eccentricSec}-${bottomPauseSec}-${concentricSec}-${topPauseSec}`;
   if (startsAtTop) {
-    const t1 = eccentricSec / total;
-    const t2 = (eccentricSec + bottomPauseSec) / total;
-    const t3 = (eccentricSec + bottomPauseSec + concentricSec) / total;
-    return { durationSec: total, t1, t2, t3, t4: 1.0 };
+    const t1 = e / total;
+    const t2 = (e + bp) / total;
+    const t3 = (e + bp + c) / total;
+    return {
+      durationSec: total,
+      eccentricSec: e,
+      bottomPauseSec: bp,
+      concentricSec: c,
+      topPauseSec: tp,
+      startsAtTop: true,
+      tempoStr,
+      t1,
+      t2,
+      t3,
+      t4: 1.0,
+    };
   }
-  const t1 = concentricSec / total;
-  const t2 = (concentricSec + topPauseSec) / total;
-  const t3 = (concentricSec + topPauseSec + eccentricSec) / total;
-  return { durationSec: total, t1, t2, t3, t4: 1.0 };
+  const t1 = c / total;
+  const t2 = (c + tp) / total;
+  const t3 = (c + tp + e) / total;
+  return {
+    durationSec: total,
+    eccentricSec: e,
+    bottomPauseSec: bp,
+    concentricSec: c,
+    topPauseSec: tp,
+    startsAtTop: false,
+    tempoStr,
+    t1,
+    t2,
+    t3,
+    t4: 1.0,
+  };
+}
+
+/**
+ * Parses string tempo notation "E-BP-C-TP" (e.g. "3-1-1-0", "3-0-1-2") into normalized timeline bounds.
+ */
+export function parseTempoString(tempoStr, startsAtTop = true) {
+  const parts = String(tempoStr || '3-0-1-1').split('-').map((n) => Number(n));
+  const [eccentricSec = 3, bottomPauseSec = 0, concentricSec = 1, topPauseSec = 1] = parts;
+  return buildTempoTimeline({ eccentricSec, bottomPauseSec, concentricSec, topPauseSec, startsAtTop });
 }
 
 export function evalQuadBezier3(p0, p1, p2, t) {
@@ -160,8 +198,10 @@ export function evalBarRigAtPhase(barTrajectory, phase) {
   const segs = barTrajectory.segments;
   let seg = segs[segs.length - 1];
   for (let i = 0; i < segs.length; i++) {
-    if (p >= segs[i].t0 && p <= segs[i].t1) {
-      seg = segs[i];
+    const s = segs[i];
+    if (s.t1 - s.t0 < 1e-5) continue;
+    if (p >= s.t0 && p <= s.t1) {
+      seg = s;
       break;
     }
   }
