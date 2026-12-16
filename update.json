@@ -1,16 +1,16 @@
 {
-  "versionCode": 9,
-  "versionName": "1.5.0",
-  "tag": "v1.5.0",
-  "publishedAt": "2026-12-15T04:05:15Z",
-  "apkUrl": "https://github.com/tiagoseiboth/abacatudo-fit/releases/download/v1.5.0/abacatudo-fit-v1.5.0.apk",
-  "apkSizeBytes": 18314947,
-  "apkSha256": "923acc544d476baa279e815879dcc2dd2b13f529aef36f5333f566c57d0e037b",
-  "releaseUrl": "https://github.com/tiagoseiboth/abacatudo-fit/releases/tag/v1.5.0",
+  "versionCode": 10,
+  "versionName": "1.6.0",
+  "tag": "v1.6.0",
+  "publishedAt": "2026-12-16T07:02:00Z",
+  "apkUrl": "https://github.com/tiagoseiboth/abacatudo-fit/releases/download/v1.6.0/abacatudo-fit-v1.6.0.apk",
+  "apkSizeBytes": 18343472,
+  "apkSha256": "7d5a8402eda18a46f66c787a188818a2b1c82f784d9ce454cc1b39d2ac357c68",
+  "releaseUrl": "https://github.com/tiagoseiboth/abacatudo-fit/releases/tag/v1.6.0",
   "changelog": [
-    "Sistema centralizado de travas anatômicas (ROM humano) bloqueando hiperextensão e torção fora do plano em cotovelos, joelhos, ombros, quadris e coluna",
-    "Interpolação biomecânica por Quaternions com cadência controlada (excêntrica/pausa/concêntrica), curva em J no supino e arcos circulares estritos",
-    "Distribuição anatômica de pronação/supinação radioulnar no antebraço e acoplamento rígido em malha fechada para barras, halteres, bastão, barra fixa e paralelas",
-    "Padronização biomecânica e validação matemática/visual em 100% do catálogo (77 chaves únicas / 121 exercícios), corrigindo apoios de solo, banco e parede"
+    "Reconstrução de equipamentos 3D dedicados: Leg Press 45°, Cadeira Extensora, Flexora Sentada/Em Pé, Abdutora, Adutora, Panturrilha Sentado/Em Pé, Peck Deck, Desenvolvimento/Remada Máquina e Abdominal Máquina",
+    "Correção da ativação muscular unilateral estrita (recorte na linha média em exercícios unilaterais) e desbloqueio de IK no solo para movimentos suspensos",
+    "Ajuste de curvas guia verdes sem atravessar cabeça/tronco, alças laterais com contato contínuo em IK e sincronização dos rótulos de fase no HUD",
+    "Pipeline completa de auditoria cinemática (121/121 aprovados) e validação visual multimodal dos 121 exercícios do catálogo (99/121 aprovados, média 84,9)"
   ]
 }
