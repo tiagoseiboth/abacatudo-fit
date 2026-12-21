@@ -1611,8 +1611,11 @@ const BUILDERS_121 = {
     startsAtTop: false,
     groundMode: 'manual',
     equipment: { kind: 'leg_press', calfMode: true, closedTrail: false },
-    trailBone: 'footR',
-    trailOffset: [-0.36, -0.10, -0.08],
+    trailLine: [
+      [0.46, 1.30, 0.16],
+      [0.46, 1.345, 0.205],
+      [0.46, 1.39, 0.25],
+    ],
     startPose: {
       rootPos: [0, -0.42, -0.22], bodyPitch: -54, spineFlex: 0, neckFlex: 18, gripMode: 'neutral', fingerCurl: 0.96,
       hipFlex: 82, hipAbd: 10, kneeFlex: 12,

@@ -177,7 +177,7 @@ export const ANIMATION_SPECS = {
     const shX = 0.186;
     const shY = 0.575;
     const chestZ = -0.33;
-    const radXY = 0.578; // total reach sqrt(0.578^2 + 0.22^2)=0.618 locks elbow ~14-18 deg over sternum
+    const radXY = 0.542; // total reach sqrt(0.542^2 + 0.22^2)=0.585 locks elbow ~14-18 deg over sternum
     const feet = {
       L: { pos: [0.24, 0.0, 0.34], pole: [0.26, 0.45, 0.65] },
       R: { pos: [-0.24, 0.0, 0.34], pole: [-0.26, 0.45, 0.65] },
@@ -189,7 +189,7 @@ export const ANIMATION_SPECS = {
       const px = shX + 0.36 * Math.cos(th - 0.52);
       const py = shY + 0.36 * Math.sin(th - 0.52);
       return {
-        bodyPitch: -90, spineFlex: -4, scapulaRetract: 10, scapularRhythmScale: 0.45, gripMode: 'neutral_smooth', fingerCurl: 0.90,
+        bodyPitch: -90, spineFlex: -4, scapulaRetract: 10, scapularRhythmScale: 0.45, gripMode: 'neutral_z_fly', fingerCurl: 0.90,
         hipFlex: -8, hipAbd: 20, kneeFlex: 88, ankleFlex: -4,
         ikFeet: feet,
         ikHands: {
@@ -750,9 +750,9 @@ export const ANIMATION_SPECS = {
   reverse_fly: (() => {
     const tl = parseTempoString('3-0-1-1', false);
     const shX = 0.188;
-    const shY = 0.969;
-    const shZ = 0.428; // strictly constant Z in Top view (deltaZ = 0)!
-    const radXY = 0.566; // locks elbows strictly 15-20 deg across whole pendular arc
+    const shY = 0.942;
+    const shZ = 0.460; // strictly constant Z in Top view (deltaZ = 0)!
+    const radXY = 0.590; // locks elbows strictly 15-20 deg across whole pendular arc
     const feet = {
       L: { pos: [0.16, 0.0, 0.04], pole: [0.18, 0.45, 0.45] },
       R: { pos: [-0.16, 0.0, 0.04], pole: [-0.18, 0.45, 0.45] },
@@ -764,8 +764,8 @@ export const ANIMATION_SPECS = {
       const px = shX + 0.36 * Math.cos(th - 0.38);
       const py = shY + 0.36 * Math.sin(th - 0.38);
       return {
-        bodyPitch: 74, gripMode: 'neutral', fingerCurl: 0.88,
-        hipFlex: 72, hipAbd: 8, kneeFlex: 20, ankleFlex: 10,
+        bodyPitch: 78, spineFlex: 0, neckFlex: 4, gripMode: 'neutral_z_fly_rev', fingerCurl: 0.88,
+        hipFlex: 76, hipAbd: 8, kneeFlex: 18, ankleFlex: 10,
         ikFeet: feet,
         ikHands: {
           L: { pos: [hx, hy, shZ], pole: [px, py, shZ - 0.16] },
@@ -773,24 +773,32 @@ export const ANIMATION_SPECS = {
         },
       };
     };
-    const pLow = poseAtDeg(-96);
-    const pMid = poseAtDeg(-46);
-    const pTop = poseAtDeg(2);
+    const p0 = poseAtDeg(-95);
+    const p1 = poseAtDeg(-70);
+    const p2 = poseAtDeg(-46);
+    const p3 = poseAtDeg(-22);
+    const p4 = poseAtDeg(2);
     return {
       defaultPreset: 'top',
       durationSec: tl.durationSec,
       groundMode: 'feet',
       equipment: { kind: 'none', handProp: 'dumbbells', closedTrail: false },
-      trailBone: 'handR',
+      trailBones: ['handL', 'handR'],
+      trailPhaseRange: [0, tl.t1],
+      primaryHighlightMuscles: ['shoulders', 'back'],
       tempo: tl,
       keyframes: [
-        { t: 0.0, ease: 'linear', pose: pLow, phaseLabel: 'Braços estendidos abaixo do peito', cue: 'Halteres sob os ombros (plano Z reto), cotovelos travados em 15–20°.', activation: 0.25 },
-        { t: tl.t1 * 0.5, ease: 'linear', pose: pMid, phaseLabel: 'Abdução pendular lateral', cue: 'Abra em linha reta perpendicular à coluna (ΔZ=0) sem dobrar os cotovelos.', activation: 0.68 },
-        { t: tl.t1, ease: 'smoother', pose: pTop, phaseLabel: 'Abertura na linha dos ombros (1s)', cue: 'Segure 1s na altura dos ombros com halteres paralelos à coluna.', activation: 1.0 },
-        { t: tl.t2, ease: 'linear', pose: pTop, phaseLabel: 'Abertura na linha dos ombros (1s)', cue: 'Escápulas firmes antes da descida controlada.', activation: 0.94 },
-        { t: tl.t2 + (tl.t3 - tl.t2) * 0.5, ease: 'linear', pose: pMid, phaseLabel: 'Descida controlada (3s)', cue: 'Retorne pelo arco circular pendular abaixo dos ombros sem colidir no rosto.', activation: 0.58 },
-        { t: tl.t3, ease: 'smoother', pose: pLow, phaseLabel: 'Pausa abaixo do peito (1s)', cue: 'Cotovelos fixos em 15–20° prontos para a próxima repetição.', activation: 0.25 },
-        { t: 1.0, pose: pLow, phaseLabel: 'Braços estendidos abaixo do peito', cue: 'Tronco estável a ~74° e joelhos em 20°.', activation: 0.25 },
+        { t: 0.0, ease: 'linear', pose: p0, phaseLabel: 'Braços estendidos abaixo do peito', cue: 'Halteres sob os ombros (plano Z reto), cotovelos travados em 15–20°.', activation: 0.25 },
+        { t: tl.t1 * 0.25, ease: 'linear', pose: p1, phaseLabel: 'Abdução pendular lateral', cue: 'Abra em arco simétrico mantendo ΔZ=0 e cotovelos em 15–20°.', activation: 0.48 },
+        { t: tl.t1 * 0.50, ease: 'linear', pose: p2, phaseLabel: 'Abdução pendular lateral', cue: 'Abra em linha reta perpendicular à coluna (ΔZ=0) sem dobrar os cotovelos.', activation: 0.70 },
+        { t: tl.t1 * 0.75, ease: 'linear', pose: p3, phaseLabel: 'Abdução pendular lateral', cue: 'Mantenha os cabos paralelos à coluna e punhos neutros.', activation: 0.88 },
+        { t: tl.t1, ease: 'smoother', pose: p4, phaseLabel: 'Abertura na linha dos ombros (1s)', cue: 'Segure 1s na altura dos ombros com halteres paralelos à coluna.', activation: 1.0 },
+        { t: tl.t2, ease: 'linear', pose: p4, phaseLabel: 'Abertura na linha dos ombros (1s)', cue: 'Escápulas firmes antes da descida controlada.', activation: 0.94 },
+        { t: tl.t2 + (tl.t3 - tl.t2) * 0.25, ease: 'linear', pose: p3, phaseLabel: 'Descida controlada (3s)', cue: 'Retorne pelo arco circular pendular abaixo dos ombros sem colidir no rosto.', activation: 0.78 },
+        { t: tl.t2 + (tl.t3 - tl.t2) * 0.50, ease: 'linear', pose: p2, phaseLabel: 'Descida controlada (3s)', cue: 'Cotovelos fixos em 15–20° durante toda a descida.', activation: 0.58 },
+        { t: tl.t2 + (tl.t3 - tl.t2) * 0.75, ease: 'linear', pose: p1, phaseLabel: 'Descida controlada (3s)', cue: 'Mantenha o tronco inclinado a ~78° com coluna neutra.', activation: 0.40 },
+        { t: tl.t3, ease: 'smoother', pose: p0, phaseLabel: 'Pausa abaixo do peito (1s)', cue: 'Cotovelos fixos em 15–20° prontos para a próxima repetição.', activation: 0.25 },
+        { t: 1.0, pose: p0, phaseLabel: 'Braços estendidos abaixo do peito', cue: 'Tronco estável a ~78° e joelhos em 18°.', activation: 0.25 },
       ],
     };
   })(),

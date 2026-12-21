@@ -238,9 +238,13 @@ export function makeRepSpec({
   groundMode = 'feet',
   equipment = { kind: 'none', handProp: 'none' },
   trailBone = null,
+  trailBones = null,
+  trailPhaseRange = null,
+  trailLine = null,
   trailOffset = null,
   activeMuscleSide = null,
   highlightMuscles = null,
+  primaryHighlightMuscles = null,
   cameraPresetOverrides = null,
   startPose,
   peakPose,
@@ -276,8 +280,12 @@ export function makeRepSpec({
     }),
   };
   if (trailOffset) out.trailOffset = trailOffset;
+  if (trailBones) out.trailBones = trailBones;
+  if (trailPhaseRange) out.trailPhaseRange = trailPhaseRange;
+  if (trailLine) out.trailLine = trailLine;
   if (activeMuscleSide) out.activeMuscleSide = activeMuscleSide;
   if (highlightMuscles) out.highlightMuscles = highlightMuscles;
+  if (primaryHighlightMuscles) out.primaryHighlightMuscles = primaryHighlightMuscles;
   if (cameraPresetOverrides) out.cameraPresetOverrides = cameraPresetOverrides;
   if (barTrajectory) out.barTrajectory = barTrajectory;
   return out;
@@ -297,9 +305,13 @@ export function makeStretchSpec({
   groundMode = 'floor',
   equipment = { kind: 'mat', handProp: 'none' },
   trailBone = null,
+  trailBones = null,
+  trailPhaseRange = null,
+  trailLine = null,
   trailOffset = null,
   activeMuscleSide = null,
   highlightMuscles = null,
+  primaryHighlightMuscles = null,
   cameraPresetOverrides = null,
   basePose,
   deepPose,
@@ -344,9 +356,13 @@ export function makeStaticBreathSpec({
   groundMode = 'floor',
   equipment = { kind: 'mat', handProp: 'none' },
   trailBone = null,
+  trailBones = null,
+  trailPhaseRange = null,
+  trailLine = null,
   trailOffset = null,
   activeMuscleSide = null,
   highlightMuscles = null,
+  primaryHighlightMuscles = null,
   cameraPresetOverrides = null,
   basePose,
   breathPose,
@@ -373,8 +389,12 @@ export function makeStaticBreathSpec({
     ],
   };
   if (trailOffset) out.trailOffset = trailOffset;
+  if (trailBones) out.trailBones = trailBones;
+  if (trailPhaseRange) out.trailPhaseRange = trailPhaseRange;
+  if (trailLine) out.trailLine = trailLine;
   if (activeMuscleSide) out.activeMuscleSide = activeMuscleSide;
   if (highlightMuscles) out.highlightMuscles = highlightMuscles;
+  if (primaryHighlightMuscles) out.primaryHighlightMuscles = primaryHighlightMuscles;
   if (cameraPresetOverrides) out.cameraPresetOverrides = cameraPresetOverrides;
   return out;
 }
@@ -460,9 +480,13 @@ export function makeCycleSpec({
   groundMode = 'feet',
   equipment = { kind: 'none', handProp: 'none' },
   trailBone = null,
+  trailBones = null,
+  trailPhaseRange = null,
+  trailLine = null,
   trailOffset = null,
   activeMuscleSide = null,
   highlightMuscles = null,
+  primaryHighlightMuscles = null,
   cameraPresetOverrides = null,
   closedTrail = true,
   tempoStr = null,
@@ -484,8 +508,12 @@ export function makeCycleSpec({
     keyframes: frames,
   };
   if (trailOffset) out.trailOffset = trailOffset;
+  if (trailBones) out.trailBones = trailBones;
+  if (trailPhaseRange) out.trailPhaseRange = trailPhaseRange;
+  if (trailLine) out.trailLine = trailLine;
   if (activeMuscleSide) out.activeMuscleSide = activeMuscleSide;
   if (highlightMuscles) out.highlightMuscles = highlightMuscles;
+  if (primaryHighlightMuscles) out.primaryHighlightMuscles = primaryHighlightMuscles;
   if (cameraPresetOverrides) out.cameraPresetOverrides = cameraPresetOverrides;
   return out;
 }

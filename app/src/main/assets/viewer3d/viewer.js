@@ -297,9 +297,29 @@ class Fit3DViewerApp {
     this.equipment.buildForSpec(spec.equipment, null);
     const stationAnchors = this.equipment.getAnchors();
 
-    // Sample trajectory trail if trailBone is set
+    // Sample trajectory trail if trailLine, trailBones, or trailBone is set
     let trailPts = null;
-    if (spec.trailBone) {
+    if (Array.isArray(spec.trailLine) && spec.trailLine.length >= 2) {
+      trailPts = spec.trailLine.map((p) => new THREE.Vector3().fromArray(p));
+      this.equipment.buildForSpec(spec.equipment, trailPts);
+    } else if (Array.isArray(spec.trailBones) && spec.trailBones.length > 0) {
+      const steps = 36;
+      const v = new THREE.Vector3();
+      const off = spec.trailOffset ? new THREE.Vector3().fromArray(spec.trailOffset) : null;
+      const [t0, t1] = Array.isArray(spec.trailPhaseRange) ? spec.trailPhaseRange : [0, 1];
+      trailPts = spec.trailBones.map(() => []);
+      for (let i = 0; i <= steps; i++) {
+        const p = t0 + (t1 - t0) * (i / steps);
+        const s = sampleSpecAtPhase(spec, p);
+        this.solver.applyPoseSpec(spec, s, this.mocapClips, stationAnchors);
+        for (let b = 0; b < spec.trailBones.length; b++) {
+          this.rig.getBoneWorldPosition(spec.trailBones[b], v);
+          if (off) v.add(off);
+          trailPts[b].push(v.clone());
+        }
+      }
+      this.equipment.buildForSpec(spec.equipment, trailPts);
+    } else if (spec.trailBone) {
       trailPts = [];
       const steps = 36;
       const v = new THREE.Vector3();
@@ -320,6 +340,7 @@ class Fit3DViewerApp {
       0.35,
       spec.activeMuscleSide || 'both',
       spec.highlightMuscles || null,
+      spec.primaryHighlightMuscles || null,
     );
     if (!this.pendingPreset) {
       this.setCameraPreset(spec.defaultPreset || 'iso', false);

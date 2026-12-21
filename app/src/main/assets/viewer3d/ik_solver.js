@@ -1126,6 +1126,14 @@ export class HybridIKSolver {
       } else if (gripMode === 'neutral_smooth') {
         const axW = Math.min(1, Math.max(0, (Math.abs(faDir.x) - 0.45) / 0.40));
         desiredBack.set(s * (1 - axW), -axW * 0.25, -axW).normalize();
+      } else if (gripMode === 'neutral_z_fly') {
+        // Supine fly (007): dumbbell axis strictly horizontal & parallel to bench/spine Z (0,0,±1) across 0-100%
+        desiredDir.set(faDir.x, faDir.y, faDir.z * 0.15).normalize();
+        desiredBack.copy(desiredDir).cross(new THREE.Vector3(0, 0, s)).normalize();
+      } else if (gripMode === 'neutral_z_fly_rev') {
+        // Bent-over reverse fly (035): palms face inward at bottom & floor at open, dumbbell handles strictly parallel to spine Z
+        desiredDir.set(faDir.x, faDir.y, faDir.z * 0.15).normalize();
+        desiredBack.set(0, 0, s).cross(desiredDir).normalize();
       } else if (gripMode === 'bar_locked') {
         // Symmetric pronated barbell grip across sagittal circle (faDir cross +X):
         // deadlift (-Y) -> back faces +Z; bench (+Y) -> back faces -Z (head), palms face +Z (feet)

@@ -350,11 +350,12 @@ export class HumanRig {
     this.updateMuscleIntensity(0.4);
   }
 
-  setActiveMuscles(primaryMuscle, secondaryMuscles = [], intensity = 0.5, activeSide = 'both', highlightMuscles = null) {
+  setActiveMuscles(primaryMuscle, secondaryMuscles = [], intensity = 0.5, activeSide = 'both', highlightMuscles = null, primaryHighlightMuscles = null) {
     this.primaryMuscle = primaryMuscle || 'chest';
     this.secondaryMuscles = Array.isArray(secondaryMuscles) ? secondaryMuscles : [];
     this.activeMuscleSide = activeSide === 'L' || activeSide === 'R' ? activeSide : 'both';
     this.highlightMusclesOverride = Array.isArray(highlightMuscles) && highlightMuscles.length > 0 ? highlightMuscles : null;
+    this.primaryHighlightMuscles = Array.isArray(primaryHighlightMuscles) && primaryHighlightMuscles.length > 0 ? primaryHighlightMuscles : null;
     this.updateMuscleIntensity(intensity);
   }
 
@@ -364,14 +365,17 @@ export class HumanRig {
     const arr = col.array;
     const n = this.vertCount;
 
+    const pMasks = this.primaryHighlightMuscles
+      ? this.primaryHighlightMuscles.map((m) => this.muscleMasks[m]).filter(Boolean)
+      : null;
     const pMask = this.highlightMusclesOverride
       ? null
       : (this.muscleMasks[this.primaryMuscle] || null);
     const sMasks = this.highlightMusclesOverride
       ? this.highlightMusclesOverride.map((m) => this.muscleMasks[m]).filter(Boolean)
       : this.secondaryMuscles.map((m) => this.muscleMasks[m]).filter(Boolean);
-    const isCardio = !this.highlightMusclesOverride && this.primaryMuscle === 'cardio';
-    const isMobility = !this.highlightMusclesOverride && this.primaryMuscle === 'mobility';
+    const isCardio = !this.highlightMusclesOverride && !pMasks && this.primaryMuscle === 'cardio';
+    const isMobility = !this.highlightMusclesOverride && !pMasks && this.primaryMuscle === 'mobility';
 
     // Boosted saturation cleanly synchronized with activation phase
     const pGain = 0.65 + pulse * 0.35;
@@ -404,6 +408,11 @@ export class HumanRig {
       }
 
       let pw = pMask ? pMask[i] : 0;
+      if (pMasks) {
+        for (let k = 0; k < pMasks.length; k++) {
+          if (pMasks[k][i] > pw) pw = pMasks[k][i];
+        }
+      }
       let sw = 0;
       for (let k = 0; k < sMasks.length; k++) {
         if (sMasks[k][i] > sw) sw = sMasks[k][i];

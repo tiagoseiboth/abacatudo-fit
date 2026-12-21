@@ -136,11 +136,26 @@ export class EquipmentManager {
     this._buildHandProp(prop, equipmentConfig);
     this.stationAnchors.handProp = prop;
 
-    if (trailPoints && trailPoints.length >= 3) {
-      const curve = new THREE.CatmullRomCurve3(trailPoints, !!equipmentConfig.closedTrail);
-      const geo = new THREE.TubeGeometry(curve, 44, 0.010, 8, !!equipmentConfig.closedTrail);
-      this.trailMesh = new THREE.Mesh(geo, this.trailMat);
-      this.root.add(this.trailMesh);
+    if (trailPoints && trailPoints.length > 0) {
+      if (Array.isArray(trailPoints[0])) {
+        const grp = new THREE.Group();
+        for (const pts of trailPoints) {
+          if (Array.isArray(pts) && pts.length >= 2) {
+            const curve = new THREE.CatmullRomCurve3(pts, !!equipmentConfig.closedTrail);
+            const geo = new THREE.TubeGeometry(curve, 44, 0.010, 8, !!equipmentConfig.closedTrail);
+            grp.add(new THREE.Mesh(geo, this.trailMat));
+          }
+        }
+        if (grp.children.length > 0) {
+          this.trailMesh = grp;
+          this.root.add(this.trailMesh);
+        }
+      } else if (trailPoints.length >= 2) {
+        const curve = new THREE.CatmullRomCurve3(trailPoints, !!equipmentConfig.closedTrail);
+        const geo = new THREE.TubeGeometry(curve, 44, 0.010, 8, !!equipmentConfig.closedTrail);
+        this.trailMesh = new THREE.Mesh(geo, this.trailMat);
+        this.root.add(this.trailMesh);
+      }
     }
   }
 
@@ -460,7 +475,7 @@ export class EquipmentManager {
 
         // Coupled sled with lateral guide bushings (at X=±0.35, Y=0, Z=0 local) + perpendicular footplate + weights
         const sled = new THREE.Group();
-        const plateUpOff = cfg.calfMode ? 0.18 : 0.04;
+        const plateUpOff = cfg.calfMode ? 0.38 : 0.04;
         const pLocalY = 0.04 + plateUpOff * c45;
         const pLocalZ = 0.04 - plateUpOff * c45;
         addBox(sled, 0.56, 0.46, 0.05, this.steelMat, 0, pLocalY, pLocalZ, -Math.PI / 4, 0, 0);
@@ -474,20 +489,53 @@ export class EquipmentManager {
           addCyl(sled, 0.022, 0.022, 0.18, 10, this.steelMat, s * 0.41, 0.02, -0.02, 0, 0, Math.PI / 2);
         }
         g.add(sled);
+        let calfFootVerts = null;
+        const _tmpV = new THREE.Vector3();
         this.dynamicProps.push({
           update: (mannequin) => {
-            if (cfg.calfMode && mannequin.effectors?.footL?.ballPoint && mannequin.effectors?.footR?.ballPoint) {
-              mannequin.effectors.footL.ballPoint.getWorldPosition(this._vL);
-              mannequin.effectors.footR.ballPoint.getWorldPosition(this._vR);
+            if (cfg.calfMode && mannequin.mesh?.geometry?.attributes?.position) {
+              const posAttr = mannequin.mesh.geometry.attributes.position;
+              if (!calfFootVerts) {
+                calfFootVerts = [];
+                const sw = mannequin.mesh.geometry.attributes.skinWeight;
+                const si = mannequin.mesh.geometry.attributes.skinIndex;
+                const bones = mannequin.mesh.skeleton.bones;
+                for (let i = 0; i < posAttr.count; i++) {
+                  if (mannequin.soleMask[i] > 0 || mannequin.shoeMask[i] > 0) {
+                    const ws = [sw.getX(i), sw.getY(i), sw.getZ(i), sw.getW(i)];
+                    const is = [si.getX(i), si.getY(i), si.getZ(i), si.getW(i)];
+                    let best = 0;
+                    for (let k = 1; k < 4; k++) if (ws[k] > ws[best]) best = k;
+                    const bn = bones[is[best]]?.name || '';
+                    if (bn.startsWith('foot') || bn.startsWith('toe')) calfFootVerts.push(i);
+                  }
+                }
+              }
+              mannequin.root.updateMatrixWorld(true);
+              mannequin.mesh.skeleton.update();
+              // Find exact max rail-normal coordinate across all forefoot/toe vertices (0mm penetration, 0mm gap)
+              let maxS = -99;
+              for (let k = 0; k < calfFootVerts.length; k++) {
+                const idx = calfFootVerts[k];
+                _tmpV.fromBufferAttribute(posAttr, idx);
+                mannequin.mesh.applyBoneTransform(idx, _tmpV);
+                _tmpV.applyMatrix4(mannequin.mesh.matrixWorld);
+                // Ignore heel vertices hanging far below the footplate lip (approx along < -0.23)
+                const sv = (_tmpV.y - railY0) * c45 + (_tmpV.z - railZ0) * c45;
+                if (sv > maxS) maxS = sv;
+              }
+              // plateFace (-0.025) sits at s + (0.04+0.04)*c45 - 0.025 = s + 0.0316
+              const s = (maxS > -50 ? maxS : 0) - 0.0316;
+              const clampedS = Math.max(-0.56, Math.min(0.56, s));
+              sled.position.set(0, railY0 + clampedS * c45, railZ0 + clampedS * c45);
             } else {
               mannequin.getBoneWorldPosition('footL', this._vL);
               mannequin.getBoneWorldPosition('footR', this._vR);
+              this._vMid.copy(this._vL).add(this._vR).multiplyScalar(0.5);
+              const s = (this._vMid.y - railY0) * c45 + (this._vMid.z - railZ0) * c45 + 0.02;
+              const clampedS = Math.max(-0.56, Math.min(0.56, s));
+              sled.position.set(0, railY0 + clampedS * c45, railZ0 + clampedS * c45);
             }
-            this._vMid.copy(this._vL).add(this._vR).multiplyScalar(0.5);
-            // Project onto exact 45-deg rail parameter s so bushings NEVER leave rails
-            const s = (this._vMid.y - railY0) * c45 + (this._vMid.z - railZ0) * c45 + (cfg.calfMode ? -0.02 : 0.02);
-            const clampedS = Math.max(-0.56, Math.min(0.56, s));
-            sled.position.set(0, railY0 + clampedS * c45, railZ0 + clampedS * c45);
           },
         });
         break;
