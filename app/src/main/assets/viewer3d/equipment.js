@@ -266,11 +266,12 @@ export class EquipmentManager {
       }
       case 'bench_preacher': {
         addBox(g, 0.34, 0.07, 0.36, this.padMat, 0, 0.42, -0.06);
-        addBox(g, 0.48, 0.40, 0.06, this.padMat, 0, 0.79, 0.31, -0.66, 0, 0);
-        addBox(g, 0.48, 0.02, 0.06, this.accentTrimMat, 0, 0.95, 0.19, -0.66, 0, 0);
-        addBox(g, 0.06, 0.76, 0.06, this.darkMetalMat, 0, 0.38, 0.28);
+        // 45-deg sloped arm pad positioned flush behind/beneath FK triceps & elbows (zero clipping)
+        addBox(g, 0.46, 0.38, 0.055, this.padMat, 0, 0.74, 0.125, -0.74, 0, 0);
+        addBox(g, 0.46, 0.025, 0.055, this.accentTrimMat, 0, 0.87, 0.025, -0.74, 0, 0);
+        addBox(g, 0.06, 0.71, 0.06, this.darkMetalMat, 0, 0.355, 0.15);
         addBox(g, 0.06, 0.40, 0.06, this.darkMetalMat, 0, 0.20, -0.06);
-        addBox(g, 0.52, 0.04, 0.72, this.darkMetalMat, 0, 0.02, 0.11);
+        addBox(g, 0.52, 0.04, 0.62, this.darkMetalMat, 0, 0.02, 0.04);
         this.stationAnchors = { benchTopY: 0.455 };
         break;
       }
@@ -304,26 +305,44 @@ export class EquipmentManager {
         break;
       }
       case 'hack_squat': {
-        // 32-degree inclined Hack Squat frame + 90-deg perpendicular footplate + sliding carriage flush with back
-        const railTilt = -0.5585; // -32 deg: top goes -Z, bottom goes +Z, perpendicular to bodyPitch -32 deg
-        addBox(g, 0.74, 0.05, 1.56, this.darkMetalMat, 0, 0.025, 0.02);
-        addBox(g, 0.68, 0.06, 0.50, this.steelMat, 0, 0.18, 0.44, railTilt, 0, 0);
+        // Exact 45-deg inclined Hack Squat: rails strictly BEHIND/OUTSIDE carriage, unified sliding carriage
+        const railTilt = -Math.PI / 4;
+        addBox(g, 0.80, 0.05, 1.56, this.darkMetalMat, 0, 0.025, 0.02);
+        // Perpendicular 45-deg steel footplate aligned flush under feet
+        addBox(g, 0.68, 0.06, 0.52, this.steelMat, 0, 0.19, 0.43, railTilt, 0, 0);
+        addBox(g, 0.68, 0.025, 0.05, this.accentTrimMat, 0, 0.06, 0.58, railTilt, 0, 0);
+        // Fixed rear support uprights & outer 45-deg rails anchored from floor to upper bridge
+        const rCx = 0.36;
+        const rCy = 0.98;
+        const rCz = -0.44;
+        const rHalfLen = 0.90;
         for (const s of [-1, 1]) {
-          addCyl(g, 0.024, 0.024, 1.85, 10, this.steelMat, s * 0.31, 0.88, -0.12, railTilt, 0, 0);
+          addCyl(g, 0.024, 0.024, rHalfLen * 2, 12, this.steelMat, s * rCx, rCy, rCz, railTilt, 0, 0);
+          addBox(g, 0.06, 0.35, 0.06, this.darkMetalMat, s * rCx, 0.175, 0.20);
+          addBox(g, 0.06, 1.62, 0.06, this.darkMetalMat, s * rCx, 0.81, -1.07);
         }
+        addBox(g, 0.80, 0.06, 0.08, this.darkMetalMat, 0, 1.61, -1.07);
+
+        // Unified rigid sliding carriage: guide bushings + back pad + wide shoulder pads (>=6cm clear of neck) + grab handles
         const carriage = new THREE.Group();
-        // Back pad sits flush directly behind spine axis (-Z) matching railTilt
-        addBox(carriage, 0.44, 0.68, 0.07, this.padMat, 0, -0.10, 0.035, railTilt, 0, 0);
+        addBox(carriage, 0.44, 0.74, 0.07, this.padMat, 0, 0.0, 0.11, railTilt, 0, 0);
+        addBox(carriage, 0.74, 0.07, 0.07, this.darkMetalMat, 0, 0.0, 0.05, railTilt, 0, 0);
         for (const s of [-1, 1]) {
-          addBox(carriage, 0.12, 0.08, 0.24, this.padMat, s * 0.17, 0.28, 0.02, railTilt, 0, 0);
-          addCyl(carriage, 0.016, 0.016, 0.22, 10, this.steelMat, s * 0.27, 0.12, 0.11, railTilt + 0.3, 0, 0);
-          addBox(carriage, 0.06, 0.04, 0.04, this.darkMetalMat, s * 0.25, 0.16, 0.05);
+          // Lateral rail sleeve bushings wrapping rails at X=±0.36, Z=0 in carriage space
+          addCyl(carriage, 0.036, 0.036, 0.18, 12, this.accentTrimMat, s * rCx, 0.0, 0.0, railTilt, 0, 0);
+          // Wide, slightly lowered shoulder pads clear of neck/chin (>= 6cm)
+          addBox(carriage, 0.13, 0.09, 0.25, this.padMat, s * 0.245, 0.28, -0.04, railTilt, 0, 0);
+          // Rigid front grab handles mounted directly onto outer front of shoulder pads matching ikHands
+          addCyl(carriage, 0.016, 0.016, 0.16, 10, this.steelMat, s * 0.27, 0.26, 0.23, railTilt, 0, 0);
+          addBox(carriage, 0.045, 0.04, 0.20, this.darkMetalMat, s * 0.26, 0.26, 0.13, railTilt, 0, 0);
         }
         g.add(carriage);
         this.dynamicProps.push({
           update: (mannequin) => {
             mannequin.getBackBarAnchorPosition(this._vMid);
-            carriage.position.set(0, this._vMid.y - 0.16, this._vMid.z - 0.055);
+            // Project shoulder-back anchor strictly onto the 45-deg rail axis (dir = (0, +0.7071, -0.7071))
+            const s = (this._vMid.y - rCy) * 0.7071068 - (this._vMid.z - rCz) * 0.7071068;
+            carriage.position.set(0, rCy + (s - 0.14) * 0.7071068, rCz - (s - 0.14) * 0.7071068);
           },
         });
         break;
@@ -360,8 +379,13 @@ export class EquipmentManager {
         } else if (kind === 'cable_low' && cfg.includeSeat) {
           addBox(g, 0.32, 0.07, 0.72, this.padMat, 0, 0.43, -0.02);
           addBox(g, 0.07, 0.40, 0.07, this.darkMetalMat, 0, 0.20, -0.18);
-          addBox(g, 0.06, 0.05, 1.08, this.darkMetalMat, 0, 0.03, 0.42);
-          addBox(g, 0.42, 0.22, 0.05, this.steelMat, 0, 0.32, 0.72, -0.35, 0, 0);
+          addBox(g, 0.06, 0.05, 1.12, this.darkMetalMat, 0, 0.03, 0.44);
+          // Twin angled footplates positioned cleanly IN FRONT (+Z) of whole soles (zero foot clipping)
+          for (const s of [-1, 1]) {
+            addBox(g, 0.16, 0.30, 0.04, this.steelMat, s * 0.145, 0.33, 0.805, 0.36, 0, 0);
+            addBox(g, 0.05, 0.28, 0.05, this.darkMetalMat, s * 0.145, 0.14, 0.86);
+          }
+          anchorY = cfg.anchorY ?? 0.74;
         }
 
         // Pulley wheel sheave
@@ -403,37 +427,53 @@ export class EquipmentManager {
         break;
       }
       case 'leg_press': {
-        // Floor frame & rear seat pedestal
-        addBox(g, 0.76, 0.05, 1.78, this.darkMetalMat, 0, 0.025, 0.14);
-        // Seat bottom cushion + 36-deg UPWARD backrest (rx = +0.628 tilts -Z end UP) supporting back & head
+        // Floor frame & rear seat pedestal + extended backrest supporting head/occiput
+        addBox(g, 0.76, 0.05, 1.84, this.darkMetalMat, 0, 0.025, 0.14);
         addBox(g, 0.44, 0.07, 0.34, this.padMat, 0, 0.35, -0.10);
-        addBox(g, 0.44, 0.07, 0.78, this.padMat, 0, 0.60, -0.45, 0.628, 0, 0);
-        addBox(g, 0.28, 0.07, 0.22, this.padMat, 0, 0.88, -0.84, 0.628, 0, 0);
-        addBox(g, 0.12, 0.54, 0.12, this.darkMetalMat, 0, 0.27, -0.48);
+        addBox(g, 0.44, 0.07, 1.04, this.padMat, 0, 0.67, -0.55, 0.628, 0, 0);
+        addBox(g, 0.30, 0.08, 0.24, this.padMat, 0, 0.96, -0.94, 0.628, 0, 0);
+        addBox(g, 0.12, 0.56, 0.12, this.darkMetalMat, 0, 0.28, -0.50);
         addBox(g, 0.12, 0.32, 0.12, this.darkMetalMat, 0, 0.16, -0.12);
         // Lateral seat grab handles for IK hands
         for (const s of [-1, 1]) {
           addCyl(g, 0.016, 0.016, 0.28, 10, this.steelMat, s * 0.28, 0.44, -0.12, Math.PI / 2, 0, 0);
           addBox(g, 0.04, 0.12, 0.04, this.darkMetalMat, s * 0.28, 0.38, -0.12);
         }
-        // Twin 45-deg rails strictly OUTSIDE leg corridor (X = ±0.35m) with front support column to floor
+        // Twin 45-deg rails passing directly through sled bushings (y_rail - z_rail = 0.58)
+        const railY0 = 0.88;
+        const railZ0 = 0.30;
+        const railHalf = 0.78;
+        const c45 = Math.SQRT1_2;
+        const lowEndY = railY0 - railHalf * c45;
+        const lowEndZ = railZ0 - railHalf * c45;
+        const highEndY = railY0 + railHalf * c45;
+        const highEndZ = railZ0 + railHalf * c45;
         for (const s of [-1, 1]) {
-          addCyl(g, 0.022, 0.022, 1.38, 10, this.steelMat, s * 0.35, 0.84, 0.56, 0.785, 0, 0);
-          addBox(g, 0.06, 1.12, 0.06, this.darkMetalMat, s * 0.35, 0.56, 0.94);
+          addCyl(g, 0.022, 0.022, railHalf * 2, 12, this.steelMat, s * 0.35, railY0, railZ0, Math.PI / 4, 0, 0);
+          // Rear-mid lower rail support brackets to floor base
+          addBox(g, 0.06, lowEndY, 0.06, this.darkMetalMat, s * 0.35, lowEndY * 0.5, lowEndZ);
+          addCyl(g, 0.032, 0.032, 0.06, 10, this.accentTrimMat, s * 0.35, lowEndY, lowEndZ, Math.PI / 4, 0, 0);
+          // Front portal columns anchoring upper ends of 45-deg rails to floor
+          addBox(g, 0.06, highEndY, 0.06, this.darkMetalMat, s * 0.35, highEndY * 0.5, highEndZ);
         }
-        addBox(g, 0.76, 0.06, 0.08, this.darkMetalMat, 0, 1.10, 0.94);
+        addBox(g, 0.76, 0.06, 0.08, this.darkMetalMat, 0, highEndY, highEndZ);
 
-        // Elevated footplate perpendicular to 45-deg rails (rx = -0.785 -> face points (-Y,-Z) / (+Y,+Z))
+        // Coupled sled with lateral guide bushings (at X=±0.35, Y=0, Z=0 local) + perpendicular footplate + weights
         const sled = new THREE.Group();
-        addBox(sled, 0.58, 0.48, 0.05, this.steelMat, 0, 0, 0, -0.785, 0, 0);
-        addBox(sled, 0.58, 0.04, 0.06, this.accentTrimMat, 0, 0.155, -0.155, -0.785, 0, 0);
+        const plateUpOff = cfg.calfMode ? 0.18 : 0.04;
+        const pLocalY = 0.04 + plateUpOff * c45;
+        const pLocalZ = 0.04 - plateUpOff * c45;
+        addBox(sled, 0.56, 0.46, 0.05, this.steelMat, 0, pLocalY, pLocalZ, -Math.PI / 4, 0, 0);
+        addBox(sled, 0.56, 0.04, 0.06, this.accentTrimMat, 0, pLocalY - 0.145, pLocalZ + 0.145, -Math.PI / 4, 0, 0);
+        addBox(sled, 0.72, 0.05, 0.06, this.darkMetalMat, 0, 0, 0);
         for (const s of [-1, 1]) {
-          addCyl(sled, 0.16, 0.16, 0.045, 16, this.plateRubberMat, s * 0.39, 0.06, 0.08, 0, 0, Math.PI / 2);
-          addCyl(sled, 0.022, 0.022, 0.16, 10, this.steelMat, s * 0.36, 0.06, 0.08, 0, 0, Math.PI / 2);
+          // Physical guide bushings wrapping the 45-deg rails at X=±0.35 with 0mm air gap
+          addCyl(sled, 0.036, 0.036, 0.22, 12, this.accentTrimMat, s * 0.35, 0, 0, Math.PI / 4, 0, 0);
+          addBox(sled, 0.06, 0.05, 0.08, this.darkMetalMat, s * 0.29, 0.02, -0.02, -Math.PI / 4, 0, 0);
+          addCyl(sled, 0.16, 0.16, 0.045, 16, this.plateRubberMat, s * 0.44, 0.02, -0.02, 0, 0, Math.PI / 2);
+          addCyl(sled, 0.022, 0.022, 0.18, 10, this.steelMat, s * 0.41, 0.02, -0.02, 0, 0, Math.PI / 2);
         }
         g.add(sled);
-        const plateOffY = cfg.calfMode ? 0.15 : 0.022;
-        const plateOffZ = cfg.calfMode ? -0.05 : 0.022;
         this.dynamicProps.push({
           update: (mannequin) => {
             if (cfg.calfMode && mannequin.effectors?.footL?.ballPoint && mannequin.effectors?.footR?.ballPoint) {
@@ -444,7 +484,10 @@ export class EquipmentManager {
               mannequin.getBoneWorldPosition('footR', this._vR);
             }
             this._vMid.copy(this._vL).add(this._vR).multiplyScalar(0.5);
-            sled.position.set(0, this._vMid.y + plateOffY, this._vMid.z + plateOffZ);
+            // Project onto exact 45-deg rail parameter s so bushings NEVER leave rails
+            const s = (this._vMid.y - railY0) * c45 + (this._vMid.z - railZ0) * c45 + (cfg.calfMode ? -0.02 : 0.02);
+            const clampedS = Math.max(-0.56, Math.min(0.56, s));
+            sled.position.set(0, railY0 + clampedS * c45, railZ0 + clampedS * c45);
           },
         });
         break;
@@ -667,39 +710,40 @@ export class EquipmentManager {
             },
           });
         } else if (cfg.chestHandles) {
-          // Ground base, seat pedestal, tall backrest/headrest joined to rear tower, plus pivoted overhead chest-press arms
+          // Ground base, seat pedestal, tall backrest/headrest, plus horizontal 15-deg-V grips & wide lateral press arms (clear of shoulders/biceps)
           addBox(g, 0.56, 0.04, 0.86, this.darkMetalMat, 0, 0.02, -0.18);
           addBox(g, 0.09, 0.40, 0.09, this.darkMetalMat, 0, 0.22, 0.02);
           addBox(g, 0.36, 0.24, 0.07, this.padMat, 0, 1.14, -0.22, -0.05, 0, 0);
           addBox(g, 0.08, 0.08, 0.34, this.darkMetalMat, 0, 0.84, -0.36);
-          addBox(g, 0.84, 0.05, 0.06, this.darkMetalMat, 0, 1.54, -0.50);
-          const armL = addCyl(g, 0.017, 0.017, 0.18, 10, this.steelMat, 0.36, 1.05, 0.28);
-          const armR = addCyl(g, 0.017, 0.017, 0.18, 10, this.steelMat, -0.36, 1.05, 0.28);
-          const stubL = addBox(g, 0.08, 0.032, 0.032, this.darkMetalMat, 0.39, 1.14, 0.28);
-          const stubR = addBox(g, 0.08, 0.032, 0.032, this.darkMetalMat, -0.39, 1.14, 0.28);
-          const barL = addBox(g, 0.036, 0.036, 0.48, this.darkMetalMat, 0.36, 1.14, 0.04);
-          const barR = addBox(g, 0.036, 0.036, 0.48, this.darkMetalMat, -0.36, 1.14, 0.04);
-          const vertL = addBox(g, 0.04, 0.54, 0.04, this.darkMetalMat, 0.36, 1.30, -0.46);
-          const vertR = addBox(g, 0.04, 0.54, 0.04, this.darkMetalMat, -0.36, 1.30, -0.46);
-          const pvtL = new THREE.Vector3(0.36, 1.54, -0.48);
-          const pvtR = new THREE.Vector3(-0.36, 1.54, -0.48);
+          addBox(g, 1.04, 0.05, 0.06, this.darkMetalMat, 0, 1.54, -0.50);
+          const armL = addCyl(g, 0.017, 0.017, 0.14, 10, this.steelMat, 0.28, 0.96, 0.28, 0, -0.22, Math.PI / 2);
+          const armR = addCyl(g, 0.017, 0.017, 0.14, 10, this.steelMat, -0.28, 0.96, 0.28, 0, 0.22, Math.PI / 2);
+          const stubL = addBox(g, 0.20, 0.032, 0.032, this.darkMetalMat, 0.40, 0.96, 0.28);
+          const stubR = addBox(g, 0.20, 0.032, 0.032, this.darkMetalMat, -0.40, 0.96, 0.28);
+          const barL = addBox(g, 0.036, 0.036, 0.44, this.darkMetalMat, 0.48, 0.96, 0.06);
+          const barR = addBox(g, 0.036, 0.036, 0.44, this.darkMetalMat, -0.48, 0.96, 0.06);
+          const vertL = addBox(g, 0.04, 0.58, 0.04, this.darkMetalMat, 0.48, 1.25, -0.46);
+          const vertR = addBox(g, 0.04, 0.58, 0.04, this.darkMetalMat, -0.48, 1.25, -0.46);
+          const pvtL = new THREE.Vector3(0.48, 1.54, -0.48);
+          const pvtR = new THREE.Vector3(-0.48, 1.54, -0.48);
           this.dynamicProps.push({
             update: (mannequin) => {
               mannequin.getGripPositions(this._vL, this._vR);
-              for (const [hand, grip, stub, hBar, vArm, pvt, xPad] of [
-                [this._vL, armL, stubL, barL, vertL, pvtL, 0.06],
-                [this._vR, armR, stubR, barR, vertR, pvtR, -0.06],
+              for (const [hand, grip, stub, hBar, vArm, pvt, outerX] of [
+                [this._vL, armL, stubL, barL, vertL, pvtL, 0.48],
+                [this._vR, armR, stubR, barR, vertR, pvtR, -0.48],
               ]) {
-                const gx = hand.x + xPad;
-                const barY = hand.y + 0.10;
-                grip.position.set(hand.x, hand.y + 0.01, hand.z);
-                stub.position.set(hand.x + xPad * 0.5, barY, hand.z);
-                const rearNode = this._vAnchor.set(gx, barY, hand.z - 0.42);
-                hBar.position.set(gx, barY, hand.z - 0.21);
+                const outerGripX = hand.x + Math.sign(outerX) * 0.06;
+                const stubSpan = Math.max(0.06, Math.abs(outerX - outerGripX));
+                grip.position.copy(hand);
+                stub.scale.x = stubSpan / 0.20;
+                stub.position.set((outerGripX + outerX) * 0.5, hand.y, hand.z);
+                const rearNode = this._vAnchor.set(outerX, hand.y, hand.z - 0.44);
+                hBar.position.set(outerX, hand.y, hand.z - 0.22);
                 this._vAxis.copy(rearNode).sub(pvt);
                 const len = Math.max(0.25, this._vAxis.length());
                 vArm.position.copy(pvt).addScaledVector(this._vAxis, 0.5);
-                vArm.scale.set(1, len / 0.54, 1);
+                vArm.scale.set(1, len / 0.58, 1);
                 vArm.quaternion.setFromUnitVectors(this._upY, this._vAxis.normalize());
               }
             },
@@ -748,39 +792,52 @@ export class EquipmentManager {
         break;
       }
       case 'peck_deck': {
-        addBox(g, 0.54, 0.04, 0.96, this.darkMetalMat, 0, 0.02, cfg.reverseFacing ? 0.14 : -0.12);
+        const rev = !!cfg.reverseFacing;
+        addBox(g, 0.54, 0.04, rev ? 1.14 : 0.96, this.darkMetalMat, 0, 0.02, rev ? 0.24 : -0.12);
         addBox(g, 0.09, 0.40, 0.09, this.darkMetalMat, 0, 0.22, 0.00);
         addBox(g, 0.42, 0.07, 0.44, this.padMat, 0, 0.43, 0.00);
-        const backPad = cfg.reverseFacing ? 0.28 : -0.22;
-        const frameZ = cfg.reverseFacing ? 0.54 : -0.50;
-        addBox(g, 0.34, 0.54, 0.07, this.padMat, 0, 0.90, backPad);
-        addBox(g, 0.08, 0.08, Math.abs(frameZ - backPad) + 0.04, this.darkMetalMat, 0, 0.90, (frameZ + backPad) * 0.5);
+        const backPadZ = rev ? 0.21 : -0.22;
+        const backPadY = rev ? 0.79 : 0.92;
+        const frameZ = rev ? 0.72 : -0.50;
+        addBox(g, 0.32, rev ? 0.40 : 0.58, 0.07, this.padMat, 0, backPadY, backPadZ);
+        addBox(g, 0.08, 0.08, Math.abs(frameZ - backPadZ) + 0.04, this.darkMetalMat, 0, backPadY, (frameZ + backPadZ) * 0.5);
         addBox(g, 0.24, 1.62, 0.24, this.darkMetalMat, 0, 0.81, frameZ);
         addBox(g, 0.25, 0.04, 0.25, this.accentTrimMat, 0, 1.38, frameZ);
-        addBox(g, 0.16, 0.06, Math.abs(frameZ) + 0.12, this.darkMetalMat, 0, 1.60, frameZ * 0.5);
-        addBox(g, 0.98, 0.05, 0.05, this.darkMetalMat, 0, 1.60, 0.02);
-        const gripL = addCyl(g, 0.018, 0.018, 0.20, 10, this.steelMat, 0.42, 1.24, 0.14);
-        const gripR = addCyl(g, 0.018, 0.018, 0.20, 10, this.steelMat, -0.42, 1.24, 0.14);
-        const padL = addBox(g, 0.05, 0.22, 0.08, this.padMat, 0.45, 1.22, 0.10);
-        const padR = addBox(g, 0.05, 0.22, 0.08, this.padMat, -0.45, 1.22, 0.10);
-        const strutL = addBox(g, 0.04, 0.40, 0.04, this.darkMetalMat, 0.42, 1.42, 0.08);
-        const strutR = addBox(g, 0.04, 0.40, 0.04, this.darkMetalMat, -0.42, 1.42, 0.08);
-        const topPvtL = new THREE.Vector3(0.45, 1.60, 0.02);
-        const topPvtR = new THREE.Vector3(-0.45, 1.60, 0.02);
+        const pvtY = 1.60;
+        const pvtZ = rev ? 0.12 : -0.10;
+        addBox(g, 0.16, 0.06, Math.abs(frameZ - pvtZ) + 0.10, this.darkMetalMat, 0, pvtY, (frameZ + pvtZ) * 0.5);
+        addBox(g, 0.58, 0.05, 0.06, this.darkMetalMat, 0, pvtY, pvtZ);
+
+        // Twin rigid inverted-L arms rotating as solid blocks around vertical +Y pivots (zero V-tilt, zero clipping)
+        const buildL = () => {
+          const grp = new THREE.Group();
+          addCyl(grp, 0.032, 0.032, 0.07, 12, this.accentTrimMat, 0, 0, 0);
+          const boom = addBox(grp, 0.042, 0.042, 1.0, this.darkMetalMat, 0, 0, 0.5);
+          const vRod = addBox(grp, 0.036, 1.0, 0.036, this.darkMetalMat, 0, -0.3, 0.5);
+          const grip = addCyl(grp, 0.017, 0.017, 0.16, 10, this.steelMat, 0, -0.5, 0.5);
+          return { grp, boom, vRod, grip };
+        };
+        const armL = buildL();
+        const armR = buildL();
+        armL.grp.position.set(0.22, pvtY, pvtZ);
+        armR.grp.position.set(-0.22, pvtY, pvtZ);
+        g.add(armL.grp, armR.grp);
+        const pvtL = new THREE.Vector3(0.22, pvtY, pvtZ);
+        const pvtR = new THREE.Vector3(-0.22, pvtY, pvtZ);
         this.dynamicProps.push({
           update: (mannequin) => {
             mannequin.getGripPositions(this._vL, this._vR);
-            gripL.position.copy(this._vL);
-            gripR.position.copy(this._vR);
-            padL.position.set(this._vL.x + (cfg.reverseFacing ? 0.04 : 0.045), this._vL.y, this._vL.z);
-            padR.position.set(this._vR.x - (cfg.reverseFacing ? 0.04 : 0.045), this._vR.y, this._vR.z);
-            for (const [st, pvt, hand] of [[strutL, topPvtL, this._vL], [strutR, topPvtR, this._vR]]) {
-              const topEnd = this._vAnchor.set(hand.x, hand.y + 0.08, hand.z);
-              this._vAxis.copy(topEnd).sub(pvt);
-              const len = Math.max(0.15, this._vAxis.length());
-              st.position.copy(pvt).addScaledVector(this._vAxis, 0.5);
-              st.scale.set(1, len / 0.40, 1);
-              st.quaternion.setFromUnitVectors(this._upY, this._vAxis.normalize());
+            for (const [arm, pvt, hand] of [[armL, pvtL, this._vL], [armR, pvtR, this._vR]]) {
+              const dx = hand.x - pvt.x;
+              const dz = hand.z - pvt.z;
+              const r = Math.max(0.18, Math.hypot(dx, dz));
+              arm.grp.rotation.y = Math.atan2(dx, dz);
+              arm.boom.scale.z = r;
+              arm.boom.position.set(0, 0, r * 0.5);
+              const drop = Math.max(0.20, pvt.y - hand.y);
+              arm.vRod.scale.y = drop;
+              arm.vRod.position.set(0, -drop * 0.5, r);
+              arm.grip.position.set(0, -drop, r);
             }
           },
         });
@@ -872,27 +929,31 @@ export class EquipmentManager {
       case 'chest_supported_row': {
         addBox(g, 0.38, 0.07, 0.42, this.padMat, 0, 0.44, -0.08);
         addBox(g, 0.08, 0.42, 0.08, this.darkMetalMat, 0, 0.21, -0.08);
-        addBox(g, 0.30, 0.34, 0.07, this.padMat, 0, 0.79, 0.18, 0.28, 0, 0);
-        addBox(g, 0.07, 0.86, 0.07, this.darkMetalMat, 0, 0.43, 0.32);
-        addBox(g, 0.52, 0.04, 0.96, this.darkMetalMat, 0, 0.02, 0.08);
-        addBox(g, 0.56, 0.06, 0.06, this.darkMetalMat, 0, 0.72, 0.36);
-        const hL = addCyl(g, 0.018, 0.018, 0.24, 10, this.steelMat, 0.28, 0.86, 0.34);
-        const hR = addCyl(g, 0.018, 0.018, 0.24, 10, this.steelMat, -0.28, 0.86, 0.34);
-        const rodL = addBox(g, 0.032, 0.40, 0.032, this.darkMetalMat, 0.28, 0.82, 0.22);
-        const rodR = addBox(g, 0.032, 0.40, 0.032, this.darkMetalMat, -0.28, 0.82, 0.22);
-        const pvtL = new THREE.Vector3(0.28, 0.72, 0.36);
-        const pvtR = new THREE.Vector3(-0.28, 0.72, 0.36);
+        addBox(g, 0.30, 0.34, 0.07, this.padMat, 0, 0.79, 0.09, 0.28, 0, 0);
+        addBox(g, 0.07, 0.94, 0.07, this.darkMetalMat, 0, 0.47, 0.36);
+        addBox(g, 0.58, 0.04, 1.04, this.darkMetalMat, 0, 0.02, 0.12);
+        // Front vertical uprights & crossbar anchoring horizontal sliding rails in +Z
+        addBox(g, 0.56, 0.06, 0.06, this.darkMetalMat, 0, 0.83, 0.56);
+        addBox(g, 0.06, 0.83, 0.06, this.darkMetalMat, 0.26, 0.415, 0.56);
+        addBox(g, 0.06, 0.83, 0.06, this.darkMetalMat, -0.26, 0.415, 0.56);
+        const hL = addCyl(g, 0.017, 0.017, 0.14, 10, this.steelMat, 0.26, 0.83, 0.46);
+        const hR = addCyl(g, 0.017, 0.017, 0.14, 10, this.steelMat, -0.26, 0.83, 0.46);
+        const rodL = addBox(g, 0.032, 0.032, 0.40, this.darkMetalMat, 0.26, 0.83, 0.36);
+        const rodR = addBox(g, 0.032, 0.032, 0.40, this.darkMetalMat, -0.26, 0.83, 0.36);
+        const collarL = addBox(g, 0.045, 0.045, 0.05, this.accentTrimMat, 0.26, 0.83, 0.54);
+        const collarR = addBox(g, 0.045, 0.045, 0.05, this.accentTrimMat, -0.26, 0.83, 0.54);
         this.dynamicProps.push({
           update: (mannequin) => {
             mannequin.getGripPositions(this._vL, this._vR);
             hL.position.copy(this._vL);
             hR.position.copy(this._vR);
-            for (const [rod, pvt, hand] of [[rodL, pvtL, this._vL], [rodR, pvtR, this._vR]]) {
-              this._vAxis.copy(hand).sub(pvt);
-              const len = Math.max(0.12, this._vAxis.length());
-              rod.position.copy(pvt).addScaledVector(this._vAxis, 0.5);
-              rod.scale.set(1, len / 0.40, 1);
-              rod.quaternion.setFromUnitVectors(this._upY, this._vAxis.normalize());
+            for (const [rod, col, hand, sideX] of [[rodL, collarL, this._vL, 0.26], [rodR, collarR, this._vR, -0.26]]) {
+              const railFrontZ = 0.56;
+              const startZ = hand.z + 0.03;
+              const len = Math.max(0.06, railFrontZ - startZ);
+              rod.scale.z = len / 0.40;
+              rod.position.set(hand.x + Math.sign(sideX) * 0.02, hand.y, (startZ + railFrontZ) * 0.5);
+              col.position.set(hand.x + Math.sign(sideX) * 0.02, hand.y, railFrontZ - 0.02);
             }
           },
         });
@@ -902,25 +963,28 @@ export class EquipmentManager {
         addBox(g, 0.56, 0.04, 0.96, this.darkMetalMat, 0, 0.02, -0.14);
         addBox(g, 0.09, 0.40, 0.09, this.darkMetalMat, 0, 0.22, 0.04);
         addBox(g, 0.42, 0.07, 0.44, this.padMat, 0, 0.43, 0.04);
-        addBox(g, 0.36, 0.62, 0.07, this.padMat, 0, 0.80, -0.18, -0.06, 0, 0);
+        // Extended backrest + headrest pad supporting neck and occiput
+        addBox(g, 0.36, 0.98, 0.07, this.padMat, 0, 0.97, -0.19, -0.06, 0, 0);
         addBox(g, 0.08, 0.08, 0.28, this.darkMetalMat, 0, 0.80, -0.32);
-        addBox(g, 0.24, 1.65, 0.24, this.darkMetalMat, 0, 0.825, -0.46);
+        addBox(g, 0.24, 1.68, 0.24, this.darkMetalMat, 0, 0.84, -0.46);
         addBox(g, 0.25, 0.04, 0.25, this.accentTrimMat, 0, 1.38, -0.46);
-        addBox(g, 0.64, 0.05, 0.06, this.darkMetalMat, 0, 1.56, -0.46);
-        const gripL = addCyl(g, 0.02, 0.02, 0.24, 10, this.steelMat, 0.34, 1.38, 0.06, 0, 0, Math.PI / 2);
-        const gripR = addCyl(g, 0.02, 0.02, 0.24, 10, this.steelMat, -0.34, 1.38, 0.06, 0, 0, Math.PI / 2);
-        const armL = addBox(g, 0.04, 0.56, 0.04, this.darkMetalMat, 0.28, 1.48, -0.20);
-        const armR = addBox(g, 0.04, 0.56, 0.04, this.darkMetalMat, -0.28, 1.48, -0.20);
-        const pvtL = new THREE.Vector3(0.28, 1.56, -0.46);
-        const pvtR = new THREE.Vector3(-0.28, 1.56, -0.46);
+        addBox(g, 0.72, 0.05, 0.06, this.darkMetalMat, 0, 1.64, -0.26);
+        addBox(g, 0.14, 0.05, 0.24, this.darkMetalMat, 0, 1.64, -0.36);
+        const gripL = addCyl(g, 0.02, 0.02, 0.16, 10, this.steelMat, 0.34, 1.20, 0.12, 0, 0, Math.PI / 2);
+        const gripR = addCyl(g, 0.02, 0.02, 0.16, 10, this.steelMat, -0.34, 1.20, 0.12, 0, 0, Math.PI / 2);
+        const armL = addBox(g, 0.04, 0.56, 0.04, this.darkMetalMat, 0.36, 1.48, -0.10);
+        const armR = addBox(g, 0.04, 0.56, 0.04, this.darkMetalMat, -0.36, 1.48, -0.10);
+        const pvtL = new THREE.Vector3(0.36, 1.64, -0.26);
+        const pvtR = new THREE.Vector3(-0.36, 1.64, -0.26);
         this.dynamicProps.push({
           update: (mannequin) => {
             mannequin.getGripPositions(this._vL, this._vR);
             gripL.position.copy(this._vL);
             gripR.position.copy(this._vR);
-            for (const [arm, pvt, hand] of [[armL, pvtL, this._vL], [armR, pvtR, this._vR]]) {
-              this._vAxis.copy(hand).sub(pvt);
-              const len = Math.max(0.20, this._vAxis.length());
+            for (const [arm, pvt, hand, sx] of [[armL, pvtL, this._vL, 1], [armR, pvtR, this._vR, -1]]) {
+              const outerEnd = this._vAnchor.set(hand.x + sx * 0.08, hand.y, hand.z);
+              this._vAxis.copy(outerEnd).sub(pvt);
+              const len = Math.max(0.18, this._vAxis.length());
               arm.position.copy(pvt).addScaledVector(this._vAxis, 0.5);
               arm.scale.set(1, len / 0.56, 1);
               arm.quaternion.setFromUnitVectors(this._upY, this._vAxis.normalize());
@@ -1068,11 +1132,11 @@ export class EquipmentManager {
       }
       case 'sissy_squat_bench': {
         addBox(g, 0.56, 0.04, 0.88, this.darkMetalMat, 0, 0.02, 0.02);
-        addCyl(g, 0.05, 0.05, 0.46, 12, this.padMat, 0, 0.34, -0.04, 0, 0, Math.PI / 2);
-        addCyl(g, 0.04, 0.04, 0.44, 12, this.accentTrimMat, 0, 0.14, 0.12, 0, 0, Math.PI / 2);
-        addBox(g, 0.06, 0.34, 0.06, this.darkMetalMat, 0, 0.17, -0.06);
+        addCyl(g, 0.055, 0.055, 0.46, 12, this.padMat, 0, 0.36, -0.055, 0, 0, Math.PI / 2);
+        addCyl(g, 0.040, 0.040, 0.44, 12, this.accentTrimMat, 0, 0.125, 0.075, 0, 0, Math.PI / 2);
+        addBox(g, 0.06, 0.36, 0.06, this.darkMetalMat, 0, 0.18, -0.105);
         for (const s of [-1, 1]) {
-          addBox(g, 0.04, 0.14, 0.04, this.darkMetalMat, s * 0.18, 0.08, 0.12);
+          addBox(g, 0.04, 0.12, 0.04, this.darkMetalMat, s * 0.21, 0.07, 0.075);
         }
         break;
       }

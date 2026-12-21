@@ -213,6 +213,10 @@ export class HumanRig {
     this.soleMask = new Float32Array(count);
     this.hairMask = new Float32Array(count);
     this.vertexSide = new Int8Array(count);
+    this.restMeshPositions = new Float32Array(pos.array);
+    this.restMeshNormals = geom.attributes.normal ? new Float32Array(geom.attributes.normal.array) : null;
+    this.dorsalArchMask = new Float32Array(count);
+    this._currentDorsalArch = 0;
 
     const smoothStep = (e0, e1, v) => {
       const t = Math.max(0, Math.min(1, (v - e0) / (e1 - e0 || 1e-5)));
@@ -234,12 +238,20 @@ export class HumanRig {
         this.vertexSide[i] = 1;
       } else if (bn.endsWith('R')) {
         this.vertexSide[i] = -1;
-      } else if (x > 0.003) {
+      } else if (x > 0.028) {
         this.vertexSide[i] = 1;
-      } else if (x < -0.003) {
+      } else if (x < -0.028) {
         this.vertexSide[i] = -1;
       } else {
         this.vertexSide[i] = 0;
+      }
+
+      // Smooth posterior dorsal arch mask (used opt-in by Cat-Cow 104)
+      if (y >= 0.90 && y <= 1.44 && z <= 0.05) {
+        const yArch = Math.sin(Math.PI * Math.max(0, Math.min(1, (y - 0.90) / 0.54)));
+        const zArch = smoothStep(0.05, -0.03, z);
+        const xArch = 1 - smoothStep(0.11, 0.22, Math.abs(x));
+        this.dorsalArchMask[i] = yArch * zArch * xArch;
       }
 
       // Wardrobe / footwear / top-of-head / eye-socket matte clay classification
@@ -455,18 +467,48 @@ export class HumanRig {
   setFingerCurl(side, curlAmount = 0.0) {
     const c = Math.max(0, Math.min(1, curlAmount));
     for (let f = 2; f <= 5; f++) {
-      for (const seg of [1, 2]) {
+      for (const seg of [1, 2, 3]) {
         const bn = this.getBone(`finger${f}-${seg}${side}`);
         const rst = bn ? this.restState[bn.name] : null;
         if (bn && rst) {
           bn.quaternion.copy(rst.quat);
           if (c > 0.01) {
-            this._q0.setFromAxisAngle(new THREE.Vector3(1, 0, 0), rad(c * (seg === 1 ? 62 : 72)));
+            const ang = c >= 0.85
+              ? (seg === 1 ? 74 : (seg === 2 ? 88 : 72))
+              : (seg === 1 ? 62 : (seg === 2 ? 72 : 55));
+            this._q0.setFromAxisAngle(new THREE.Vector3(1, 0, 0), rad(c * ang));
             bn.quaternion.multiply(this._q0);
           }
         }
       }
     }
+  }
+
+  setDorsalArch(amountMeters = 0) {
+    const clamped = Math.max(-0.10, Math.min(0.12, Number(amountMeters) || 0));
+    if (Math.abs(clamped - this._currentDorsalArch) < 1e-5) return;
+    this._currentDorsalArch = clamped;
+    const geom = this.mesh.geometry;
+    const pos = geom.attributes.position;
+    const arr = pos.array;
+    const rest = this.restMeshPositions;
+    const mask = this.dorsalArchMask;
+    if (Math.abs(clamped) < 1e-5) {
+      arr.set(rest);
+      pos.needsUpdate = true;
+      if (this.restMeshNormals && geom.attributes.normal) {
+        geom.attributes.normal.array.set(this.restMeshNormals);
+        geom.attributes.normal.needsUpdate = true;
+      }
+      return;
+    }
+    for (let i = 0; i < this.vertCount; i++) {
+      const m = mask[i];
+      const zIdx = i * 3 + 2;
+      arr[zIdx] = m > 0 ? (rest[zIdx] - m * clamped) : rest[zIdx];
+    }
+    pos.needsUpdate = true;
+    geom.computeVertexNormals();
   }
 
   getGripPositions(targetL, targetR) {
@@ -511,10 +553,18 @@ export class HumanRig {
         this.getBone('lowerleg01L').getWorldPosition(target);
         break;
       case 'dorsalSpine':
-      case 'spine02':
-        this.getBone('spine02').getWorldPosition(target);
-        target.y += 0.05;
+      case 'spine02': {
+        const sp2 = this.getBone('spine02');
+        sp2.getWorldPosition(target);
+        if (Math.abs(this._currentDorsalArch) > 1e-4) {
+          sp2.getWorldQuaternion(this._q0);
+          this._v1.set(0, 0, -1).applyQuaternion(this._q0);
+          target.addScaledVector(this._v1, 0.042 + this._currentDorsalArch);
+        } else {
+          target.y += 0.05;
+        }
         break;
+      }
       case 'pelvis':
         this.getBone('spine05').getWorldPosition(target);
         break;

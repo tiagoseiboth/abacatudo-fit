@@ -31,7 +31,7 @@ export const HUMAN_ROM_DEGREES = Object.freeze({
   hipRot: { min: -40, max: 50 },
 
   // Trunk & neck stability limits
-  spineFlex: { min: -30, max: 58 },
+  spineFlex: { min: -38, max: 58 },
   spineTwist: { min: -75, max: 75 },
   thoracicTwist: { min: -75, max: 75 },
   spineTilt: { min: -28, max: 28 },

@@ -218,6 +218,9 @@ export class HybridIKSolver {
       this._applyMocapClip(mocapClips[pose.mocapId], pose.mocapPhase ?? sample.phase ?? 0);
     }
 
+    // Opt-in procedural dorsal spine arch (Cat-Cow 104); resets to 0 on all other exercises
+    this.rig.setDorsalArch(pose.dorsalArch || 0);
+
     // Layer 2: Procedural torso / pelvis / spine / clavicle / head / optional FK limb pose
     this._applyBodyPose(pose);
 
@@ -247,6 +250,11 @@ export class HybridIKSolver {
 
     // Layer 4b: Scapulohumeral rhythm (1 deg clavicle upward rotation per 3 deg arm elevation > 30 deg) + arm re-lock
     this._applyScapulohumeralRhythm(pose, spec.groundMode, stationAnchors);
+
+    // Layer 4c: Closed-loop quadruped straight-arm height lock (104 Cat-Cow)
+    if (pose.quadrupedStraightArms) {
+      this._enforceQuadrupedStraightArms(pose, stationAnchors);
+    }
 
     // Layer 5: Forearm twist distribution (75-90% lowerarm02 / residual wrist) + wristFlex + finger curl
     this._orientHands(pose, stationAnchors);
@@ -392,8 +400,8 @@ export class HybridIKSolver {
       this._rotateBoneRelativeToRest('neck01', headRetract * 220, 0, 0);
     }
 
-    // Posterior scapular retraction (bench press / rows)
-    const retract = p.scapulaRetract || 0;
+    // Posterior scapular retraction (bench press / rows) or protraction (Cat-Cow push)
+    const retract = (p.scapulaRetract || 0) - (p.scapulaProtract || 0);
     if (retract) {
       for (const side of ['L', 'R']) {
         const s = side === 'L' ? 1 : -1;
@@ -1000,6 +1008,41 @@ export class HybridIKSolver {
   }
 
   /**
+   * Closed-loop height adjustment keeping straight quadruped arms (3-6 deg elbow bend)
+   * while knees and hands remain pinned to the mat (`104 mob_gato_vaca`).
+   */
+  _enforceQuadrupedStraightArms(pose, anchors) {
+    const ikHands = pose.ikHands || anchors?.ikHands;
+    if (!ikHands?.L?.pos || !ikHands?.R?.pos) return;
+    const targetReach = (this.armL1 + this.armL2) * 0.999; // ~4-5 deg elbow flexion
+    const shPos = new THREE.Vector3();
+    for (let iter = 0; iter < 4; iter++) {
+      this.rig.root.updateMatrixWorld(true);
+      let avgDeltaY = 0;
+      let count = 0;
+      for (const side of ['L', 'R']) {
+        const cfg = ikHands[side];
+        const arm = this.rig.getBone(`upperarm01${side}`);
+        if (!cfg || !arm) continue;
+        arm.getWorldPosition(shPos);
+        const tgtY = cfg.targetIsWrist ? cfg.pos[1] : (cfg.pos[1] + 0.015);
+        const dx = cfg.pos[0] - shPos.x;
+        const dz = cfg.pos[2] - shPos.z;
+        const horizSq = dx * dx + dz * dz;
+        const reqDy = Math.sqrt(Math.max(0.04, targetReach * targetReach - horizSq));
+        const curDy = shPos.y - tgtY;
+        avgDeltaY += (reqDy - curDy);
+        count++;
+      }
+      if (!count || Math.abs(avgDeltaY / count) < 0.0005) break;
+      this.rig.root.position.y += avgDeltaY / count;
+      this.rig.root.updateMatrixWorld(true);
+      // Re-solve ikKnees and ikHands so knees & palms stay planted on mat at the corrected torso height
+      this._solveLimbIKAndPins(pose, 'floor', anchors);
+    }
+  }
+
+  /**
    * Computes desired wrist orientation (`gripMode`) and distributes forearm pronation/supination
    * anatomically: 75% radioulnar twist along `lowerarm02` + constrained swing/residual on `wrist`.
    */
@@ -1026,6 +1069,9 @@ export class HybridIKSolver {
       const wristFlexDeg = clampRange(wristFlexRaw || 0, HUMAN_ROM_DEGREES.wristFlex.min, HUMAN_ROM_DEGREES.wristFlex.max);
 
       if (gripMode === 'natural' && !pose.mocapId) {
+        if (this.rig.restState[wrist.name]) {
+          wrist.quaternion.copy(this.rig.restState[wrist.name].quat);
+        }
         if (Math.abs(wristFlexDeg) > 0.2) {
           const qWF = new THREE.Quaternion().setFromAxisAngle(this.restHandSide[side], -rad(wristFlexDeg));
           wrist.quaternion.multiply(qWF).normalize();
@@ -1077,6 +1123,9 @@ export class HybridIKSolver {
         } else {
           desiredBack.set(s, 0, 0);
         }
+      } else if (gripMode === 'neutral_smooth') {
+        const axW = Math.min(1, Math.max(0, (Math.abs(faDir.x) - 0.45) / 0.40));
+        desiredBack.set(s * (1 - axW), -axW * 0.25, -axW).normalize();
       } else if (gripMode === 'bar_locked') {
         // Symmetric pronated barbell grip across sagittal circle (faDir cross +X):
         // deadlift (-Y) -> back faces +Z; bench (+Y) -> back faces -Z (head), palms face +Z (feet)
@@ -1084,6 +1133,21 @@ export class HybridIKSolver {
         desiredBack.copy(faDir).cross(xAxis);
         if (desiredBack.lengthSq() < 0.02) desiredBack.set(0, 1, 0);
         else desiredBack.normalize();
+      } else if (gripMode === 'pronated_v') {
+        // Horizontal dumbbell pronated 20-22 deg V-grip (keeps overhead dumbbells level, zero lateral tilt)
+        const xAxis = new THREE.Vector3(1, 0, 0);
+        if (faDir.y > 0.65) {
+          desiredDir.lerp(new THREE.Vector3(0, 1, 0), 0.72).normalize();
+          desiredBack.copy(desiredDir).cross(xAxis);
+          if (desiredBack.lengthSq() < 0.02) desiredBack.set(0, 1, 0);
+          else desiredBack.normalize();
+          desiredBack.applyAxisAngle(desiredDir, s * rad(20)).normalize();
+        } else {
+          desiredBack.copy(faDir).cross(xAxis);
+          if (desiredBack.lengthSq() < 0.02) desiredBack.set(0, 1, 0);
+          else desiredBack.normalize();
+          desiredBack.applyAxisAngle(faDir, s * rad(22)).normalize();
+        }
       } else if (gripMode === 'flat_floor') {
         const sPos = arm ? arm.getWorldPosition(new THREE.Vector3()) : ePos;
         const fwdHoriz = new THREE.Vector3(wPos.x - sPos.x, 0, wPos.z - sPos.z);
@@ -1091,6 +1155,10 @@ export class HybridIKSolver {
         // instead of letting tiny shoulder-over-wrist X/Z crossings flip the wrist 180 deg.
         if (fwdHoriz.lengthSq() < 0.025) fwdHoriz.set(0, 0, 1);
         desiredDir.copy(fwdHoriz.setY(0).normalize());
+        desiredBack.set(0, 1, 0);
+      } else if (gripMode === 'flat_bench_forward') {
+        // Palms flat downward on bench front edge with fingers wrapping straight forward (+Z)
+        desiredDir.set(0, 0, 1);
         desiredBack.set(0, 1, 0);
       } else if (gripMode === 'flat_wall_front') {
         desiredDir.set(0, 1, 0);
@@ -1139,7 +1207,7 @@ export class HybridIKSolver {
       if (this.rig.restState[wrist.name]) {
         const qRestWrist = this.rig.restState[wrist.name].quat;
         const qRel = qRestWrist.clone().invert().multiply(qWristLocalTarget).normalize();
-        const maxSwingDeg = (gripMode === 'flat_floor' || gripMode === 'flat_wall_front' || gripMode === 'flat_wall_right')
+        const maxSwingDeg = (gripMode === 'flat_floor' || gripMode === 'flat_bench_forward' || gripMode === 'flat_wall_front' || gripMode === 'flat_wall_right')
           ? HUMAN_ROM_DEGREES.wristFloorMaxSwingDeg
           : (pose.barRig ? HUMAN_ROM_DEGREES.wristLoadedMaxSwingDeg : 52);
         const qClampedRel = clampQuaternionSwing(qRel, this.restHandDir[side], rad(maxSwingDeg));

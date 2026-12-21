@@ -375,7 +375,7 @@ async function runKinematicsAudit() {
         maxScapElev = Math.max(maxScapElev, scapVal);
 
         const gModeSide = typeof s.pose.gripMode === 'object' ? s.pose.gripMode[side] : s.pose.gripMode;
-        if (gModeSide !== 'flat_floor' && gModeSide !== 'flat_wall_front' && gModeSide !== 'flat_wall_right') {
+        if (gModeSide !== 'flat_floor' && gModeSide !== 'flat_bench_forward' && gModeSide !== 'flat_wall_front' && gModeSide !== 'flat_wall_right') {
           maxWristPinch = Math.max(maxWristPinch, wr.quaternion.angleTo(rig.restState[wr.name].quat) * 180 / Math.PI);
         }
         if (s.pose.wristFlex !== undefined) {

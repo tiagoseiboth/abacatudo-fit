@@ -37,6 +37,7 @@ function lerpIkEndpoint(ea, eb, t, rawT) {
   if (ea.anklePos && eb.anklePos) out.anklePos = lerpVec3(ea.anklePos, eb.anklePos, t);
   if (ea.handAxis && eb.handAxis) out.handAxis = lerpVec3(ea.handAxis, eb.handAxis, t);
   if (ea.forward && eb.forward) out.forward = lerpVec3(ea.forward, eb.forward, t);
+  if (ea.toeForward && eb.toeForward) out.toeForward = lerpVec3(ea.toeForward, eb.toeForward, t);
   return out;
 }
 
@@ -55,7 +56,7 @@ export function smoothEase(t) {
 
 const STRING_OR_BOOL_POSE_KEYS = new Set([
   'mocapId', 'gripMode', 'floorRef', 'forceGripMode', 'footFlat', 'disableBarTrajectory',
-  'hipAbdWorldY', 'skipGroundSnap', 'pinHandsToBackBar',
+  'hipAbdWorldY', 'skipGroundSnap', 'pinHandsToBackBar', 'quadrupedStraightArms',
 ]);
 
 export function interpolatePose(poseA = {}, poseB = {}, rawT, easingName = 'smoother') {
@@ -134,43 +135,86 @@ export function sampleSpecAtPhase(spec, phase) {
   const easingName = a.ease || b.easeIn || 'smoother';
   const pose = interpolatePose(a.pose, b.pose, localT, easingName);
   const act = lerpVal(a.activation ?? 0.3, b.activation ?? 0.3, evalEasing(easingName, localT));
-  const useNext = localT > 0.78 && b.t < 0.99;
-  const activeKf = useNext ? b : a;
+  const useNext = a.isHold
+    ? false
+    : (a.travelLabel
+      ? false
+      : (localT > 0.86 && b.phaseLabel && (b.t < 0.99 || a.phaseLabel !== b.phaseLabel)));
+  let label = a.phaseLabel || 'Execução';
+  let cue = a.cue || '';
+  if (!a.isHold && a.travelLabel) {
+    const holdEdge = a.t > 0.01 ? 0.03 : 0.14;
+    if (localT < holdEdge) {
+      label = a.phaseLabel || a.travelLabel;
+      cue = a.cue || '';
+    } else if (localT > 0.88 && b.phaseLabel) {
+      label = b.phaseLabel;
+      cue = b.cue || a.cue || '';
+    } else {
+      label = a.travelLabel;
+      cue = b.cue || a.cue || '';
+    }
+  } else if (useNext) {
+    label = b.phaseLabel || label;
+    cue = b.cue || cue;
+  }
   return {
     phase: p,
     pose,
-    label: activeKf.phaseLabel || 'Execução',
-    cue: activeKf.cue || '',
+    label,
+    cue,
     activation: act,
   };
 }
 
-function buildRepKeyframes(tl, startsAtTop, { startPose, peakPose, startLabel, peakLabel, returnLabel, startCue, peakCue }) {
+function buildRepKeyframes(tl, startsAtTop, { startPose, peakPose, startLabel, eccentricLabel, peakLabel, returnLabel, startCue, peakCue }) {
+  const goLabel = startsAtTop
+    ? (eccentricLabel && eccentricLabel !== 'Fase excêntrica' ? eccentricLabel : peakLabel)
+    : peakLabel;
   const frames = [
-    { t: 0.0, ease: startsAtTop ? 'eccentric' : 'concentric', pose: startPose, phaseLabel: startLabel, cue: startCue, activation: 0.25 },
-    { t: tl.t1, ease: 'smoother', pose: peakPose, phaseLabel: peakLabel, cue: peakCue, activation: 1.0 },
+    {
+      t: 0.0,
+      ease: startsAtTop ? 'eccentric' : 'concentric',
+      pose: startPose,
+      phaseLabel: startLabel,
+      travelLabel: goLabel,
+      cue: startCue,
+      activation: 0.25,
+    },
+    {
+      t: tl.t1,
+      ease: 'smoother',
+      pose: peakPose,
+      phaseLabel: peakLabel,
+      cue: peakCue,
+      activation: 1.0,
+    },
   ];
   if (tl.t2 - tl.t1 > 1e-4) {
+    frames[frames.length - 1].isHold = true;
     frames.push({
       t: tl.t2,
       ease: startsAtTop ? 'concentric' : 'eccentric',
       pose: peakPose,
-      phaseLabel: peakLabel,
+      phaseLabel: returnLabel || peakLabel,
+      travelLabel: returnLabel || startLabel,
       cue: peakCue,
       activation: 0.94,
     });
   } else {
     frames[frames.length - 1].ease = startsAtTop ? 'concentric' : 'eccentric';
+    frames[frames.length - 1].travelLabel = returnLabel || startLabel;
   }
   frames.push({
     t: tl.t3,
     ease: 'smoother',
     pose: startPose,
-    phaseLabel: returnLabel,
+    phaseLabel: startLabel,
     cue: startCue || peakCue,
     activation: 0.28,
   });
   if (1.0 - tl.t3 > 1e-4) {
+    frames[frames.length - 1].isHold = true;
     frames.push({ t: 1.0, pose: startPose, phaseLabel: startLabel, cue: startCue, activation: 0.25 });
   } else {
     frames[frames.length - 1].t = 1.0;
@@ -259,7 +303,9 @@ export function makeStretchSpec({
   cameraPresetOverrides = null,
   basePose,
   deepPose,
+  startLabel = 'Preparação',
   holdLabel = 'Alongamento controlado',
+  returnLabel = 'Respiração e soltura',
   cue = '',
 }) {
   return makeRepSpec({
@@ -282,9 +328,9 @@ export function makeStretchSpec({
     cameraPresetOverrides,
     startPose: basePose,
     peakPose: deepPose,
-    startLabel: 'Preparação',
+    startLabel,
     peakLabel: holdLabel,
-    returnLabel: 'Respiração e soltura',
+    returnLabel,
     startCue: cue,
     peakCue: cue,
   });

@@ -201,31 +201,32 @@ const BUILDERS_121 = {
     tempo: '3-1-1-0',
     startsAtTop: true,
     groundMode: 'bench_flat',
-    equipment: { kind: 'bench_flat', handProp: 'dumbbells', extendHead: true },
+    equipment: { kind: 'bench_flat', handProp: 'dumbbells', extendHead: true, closedTrail: false },
     trailBone: 'handR',
     startPose: {
-      bodyPitch: -90, spineFlex: -4, scapulaRetract: 10, gripMode: 'neutral', fingerCurl: 0.90,
+      bodyPitch: -90, spineFlex: -4, scapulaRetract: 10, gripMode: 'pronated_v', fingerCurl: 0.90,
       hipFlex: -8, hipAbd: 20, kneeFlex: 88, ankleFlex: -4,
       ikFeet: BENCH_FEET_FLAT,
       ikHands: {
-        L: { pos: [0.16, 1.04, -0.46], pole: [0.46, 0.48, -0.34] },
-        R: { pos: [-0.16, 1.04, -0.46], pole: [-0.46, 0.48, -0.34] },
+        L: { pos: [0.16, 1.14, -0.42], pole: [0.40, 0.44, -0.20] },
+        R: { pos: [-0.16, 1.14, -0.42], pole: [-0.40, 0.44, -0.20] },
       },
     },
     peakPose: {
-      bodyPitch: -90, spineFlex: -4, scapulaRetract: 10, gripMode: 'neutral', fingerCurl: 0.90,
+      bodyPitch: -90, spineFlex: -4, scapulaRetract: 10, gripMode: 'pronated_v', fingerCurl: 0.90,
       hipFlex: -8, hipAbd: 20, kneeFlex: 88, ankleFlex: -4,
       ikFeet: BENCH_FEET_FLAT,
       ikHands: {
-        L: { pos: [0.35, 0.67, -0.42], pole: [0.44, 0.48, -0.32] },
-        R: { pos: [-0.35, 0.67, -0.42], pole: [-0.44, 0.48, -0.32] },
+        L: { pos: [0.35, 0.67, -0.37], pole: [0.35, 0.32, -0.37] },
+        R: { pos: [-0.35, 0.67, -0.37], pole: [-0.35, 0.32, -0.37] },
       },
     },
     startLabel: 'Convergência acima do peito',
-    peakLabel: 'Amplitude profunda com halteres (1s)',
-    returnLabel: 'Empurre convergindo sem bater',
-    startCue: 'Escápulas retraídas e halteres em X=±0,16m sem colidir no topo.',
-    peakCue: 'Desça até X=±0,34m mantendo os antebraços verticais ao solo.',
+    eccentricLabel: 'Descida vertical ao peitoral (3s)',
+    peakLabel: 'Linha peitoral (antebraços verticais, 1s)',
+    returnLabel: 'Empurre vertical convergindo',
+    startCue: 'Escápulas retraídas e halteres em pegada pronada leve em V sobre o peitoral.',
+    peakCue: 'Antebraços estritamente verticais (punhos sobre cotovelos) com cotovelos a 45° do tronco.',
   }),
 
   // 004 - Supino inclinado com halteres (3-1-1-0)
@@ -307,37 +308,53 @@ const BUILDERS_121 = {
   }),
 
   // 009 - Peck deck / voador (3-1-1-1)
-  peck_deck: () => makeRepSpec({
-    defaultPreset: 'top',
-    tempo: '3-1-1-1',
-    startsAtTop: false,
-    groundMode: 'bench_seated',
-    equipment: { kind: 'peck_deck' },
-    trailBone: 'handR',
-    startPose: {
-      rootPos: [0, 0, -0.10], bodyPitch: -4, spineFlex: 0, scapulaRetract: 6, scapularRhythmScale: 0.45, gripMode: 'neutral', fingerCurl: 0.92,
-      hipFlex: 88, hipAbd: 10, kneeFlex: 88,
-      ikFeet: BENCH_FEET_SEATED,
-      ikHands: {
-        L: { pos: [0.58, 0.98, -0.04], pole: [0.48, 0.94, -0.14] },
-        R: { pos: [-0.58, 0.98, -0.04], pole: [-0.48, 0.94, -0.14] },
-      },
-    },
-    peakPose: {
-      rootPos: [0, 0, -0.10], bodyPitch: -4, spineFlex: 0, scapulaRetract: 6, scapularRhythmScale: 0.45, gripMode: 'neutral', fingerCurl: 0.92,
-      hipFlex: 88, hipAbd: 10, kneeFlex: 88,
-      ikFeet: BENCH_FEET_SEATED,
-      ikHands: {
-        L: { pos: [0.14, 0.98, 0.44], pole: [0.44, 0.95, 0.16] },
-        R: { pos: [-0.14, 0.98, 0.44], pole: [-0.44, 0.95, 0.16] },
-      },
-    },
-    startLabel: 'Abertura ampla na linha lateral (ΔY=0)',
-    peakLabel: 'Adução frontal horizontal (1s)',
-    returnLabel: 'Abertura controlada (3s)',
-    startCue: 'Braços retos no plano horizontal do peito (Y=0,98m) com abertura ampla.',
-    peakCue: 'Aduza sem arco vertical mantendo os cotovelos levemente flexionados.',
-  }),
+  peck_deck: () => {
+    const tl = parseTempoString('3-1-1-1', false);
+    const shX = 0.188;
+    const shY = 1.04;
+    const shZ = -0.06;
+    const radXZ = 0.568; // locks elbows strictly 15-20 deg at horizontal shoulder height Y=1.04
+    const mk = (deg) => {
+      const th = (deg * Math.PI) / 180;
+      const hx = shX + radXZ * Math.cos(th);
+      const hz = shZ + radXZ * Math.sin(th);
+      const px = shX + 0.36 * Math.cos(th - 0.38);
+      const pz = shZ + 0.36 * Math.sin(th - 0.38);
+      return {
+        seatPelvisY: 0.575,
+        rootPos: [0, 0, -0.06], bodyPitch: -4, spineFlex: 0, neckFlex: 0, scapulaRetract: 6, scapularRhythmScale: 0.45,
+        gripMode: 'neutral', fingerCurl: 0.92,
+        hipFlex: 88, hipAbd: 10, kneeFlex: 88,
+        ikFeet: BENCH_FEET_SEATED,
+        ikHands: {
+          L: { pos: [hx, shY, hz], pole: [px, shY - 0.01, pz] },
+          R: { pos: [-hx, shY, hz], pole: [-px, shY - 0.01, pz] },
+        },
+      };
+    };
+    const pOpen = mk(-2);
+    const pMid1 = mk(34);
+    const pMid2 = mk(68);
+    const pClose = mk(101);
+    return {
+      defaultPreset: 'top',
+      durationSec: tl.durationSec,
+      groundMode: 'bench_seated',
+      equipment: { kind: 'peck_deck', closedTrail: true },
+      trailBone: 'handR',
+      tempo: tl,
+      keyframes: [
+        { t: 0.0, ease: 'linear', pose: pOpen, phaseLabel: 'Abertura ampla horizontal (ΔY=0)', cue: 'Braços retos na altura exata dos ombros (~1,04 m), cotovelos travados em 15–20°.', activation: 0.25 },
+        { t: tl.t1 * 0.5, ease: 'linear', pose: pMid1, phaseLabel: 'Adução circular horizontal', cue: 'Feche em arco horizontal mantendo o plano dos ombros sem cair para o abdômen.', activation: 0.65 },
+        { t: tl.t1, ease: 'smoother', pose: pClose, phaseLabel: 'Adução frontal horizontal (1s)', cue: 'Mãos quase se tocando à frente do peito (1s), ombros baixos e cabeça encostada.', activation: 1.0 },
+        { t: tl.t2, ease: 'linear', pose: pClose, phaseLabel: 'Adução frontal horizontal (1s)', cue: 'Pausa isométrica frontal antes da abertura controlada.', activation: 0.94 },
+        { t: tl.t2 + (tl.t3 - tl.t2) * 0.33, ease: 'linear', pose: pMid2, phaseLabel: 'Abertura controlada (3s)', cue: 'Abra em arco circular horizontal rígido durante 3s.', activation: 0.72 },
+        { t: tl.t2 + (tl.t3 - tl.t2) * 0.67, ease: 'linear', pose: pMid1, phaseLabel: 'Abertura controlada (3s)', cue: 'Mantenha Y constante (ΔY=0) e cotovelos em 15–20°.', activation: 0.48 },
+        { t: tl.t3, ease: 'smoother', pose: pOpen, phaseLabel: 'Pausa aberta lateral (1s)', cue: 'Alongamento horizontal na linha dos ombros (1s).', activation: 0.25 },
+        { t: 1.0, pose: pOpen, phaseLabel: 'Abertura ampla horizontal (ΔY=0)', cue: 'Cabeça neutra olhando para +Z.', activation: 0.25 },
+      ],
+    };
+  },
 
   // 011 - Crossover na polia baixa (3-0-1-1)
   crossover_polia_baixa: () => makeRepSpec({
@@ -524,37 +541,37 @@ const BUILDERS_121 = {
     tempo: '3-0-1-1',
     startsAtTop: false,
     groundMode: 'bench_seated',
-    equipment: { kind: 'chest_supported_row' },
+    equipment: { kind: 'chest_supported_row', closedTrail: false },
     trailBone: 'handR',
     startPose: {
-      rootPos: [0, 0, -0.08], bodyPitch: 16, spineFlex: 0, scapulaRetract: 0, gripMode: 'natural', fingerCurl: 0.90,
+      rootPos: [0, 0, -0.14], bodyPitch: 16, spineFlex: 0, scapulaRetract: 0, scapularRhythmScale: 0, gripMode: 'neutral', fingerCurl: 0.92,
       hipFlex: 82, hipAbd: 12, kneeFlex: 86,
       ikFeet: {
-        L: { pos: [0.16, 0.0, 0.28], pole: [0.18, 0.45, 0.56] },
-        R: { pos: [-0.16, 0.0, 0.28], pole: [-0.18, 0.45, 0.56] },
+        L: { pos: [0.16, 0.0, 0.24], pole: [0.18, 0.45, 0.52] },
+        R: { pos: [-0.16, 0.0, 0.24], pole: [-0.18, 0.45, 0.52] },
       },
       ikHands: {
-        L: { pos: [0.24, 0.96, 0.46], pole: [0.30, 0.92, 0.10] },
-        R: { pos: [-0.24, 0.96, 0.46], pole: [-0.30, 0.92, 0.10] },
+        L: { pos: [0.26, 0.83, 0.50], pole: [0.32, 0.68, 0.14] },
+        R: { pos: [-0.26, 0.83, 0.50], pole: [-0.32, 0.68, 0.14] },
       },
     },
     peakPose: {
-      rootPos: [0, 0, -0.08], bodyPitch: 16, spineFlex: 0, scapulaRetract: 14, gripMode: 'natural', fingerCurl: 0.90,
+      rootPos: [0, 0, -0.14], bodyPitch: 16, spineFlex: 0, scapulaRetract: 14, scapularRhythmScale: 0, gripMode: 'neutral', fingerCurl: 0.92,
       hipFlex: 82, hipAbd: 12, kneeFlex: 86,
       ikFeet: {
-        L: { pos: [0.16, 0.0, 0.28], pole: [0.18, 0.45, 0.56] },
-        R: { pos: [-0.16, 0.0, 0.28], pole: [-0.18, 0.45, 0.56] },
+        L: { pos: [0.16, 0.0, 0.24], pole: [0.18, 0.45, 0.52] },
+        R: { pos: [-0.16, 0.0, 0.24], pole: [-0.18, 0.45, 0.52] },
       },
       ikHands: {
-        L: { pos: [0.28, 0.96, 0.08], pole: [0.36, 0.92, -0.24] },
-        R: { pos: [-0.28, 0.96, 0.08], pole: [-0.36, 0.92, -0.24] },
+        L: { pos: [0.26, 0.83, 0.16], pole: [0.32, 0.68, -0.26] },
+        R: { pos: [-0.26, 0.83, 0.16], pole: [-0.32, 0.68, -0.26] },
       },
     },
-    startLabel: 'Peito apoiado no suporte',
-    peakLabel: 'Puxada horizontal reta (1s)',
-    returnLabel: 'Extensão controlada (3s)',
-    startCue: 'Peito colado ao apoio frontal e puxada estritamente reta sem arco.',
-    peakCue: 'Puxe em linha reta para trás retraindo as escápulas sem desencostar o peito.',
+    startLabel: 'Peito apoiado (pegada neutra simétrica)',
+    peakLabel: 'Puxada horizontal reta (ΔY=0, 1s)',
+    returnLabel: 'Extensão horizontal controlada (3s)',
+    startCue: 'Pega neutra simétrica nas manoplas cinzentas e cotovelos baixos.',
+    peakCue: 'Puxe em linha reta para trás (-Z, ΔY=0) com simetria bilateral estrita.',
   }),
 
   // ---------------- OMBROS (6 variantes) ----------------
@@ -563,64 +580,70 @@ const BUILDERS_121 = {
     defaultPreset: 'iso',
     tempo: '3-0-1-0',
     cameraDist: 3.05,
-    cameraTargetY: 1.02,
+    cameraTargetY: 1.04,
     startsAtTop: false,
     groundMode: 'bench_seated',
-    equipment: { kind: 'bench_seated', handProp: 'dumbbells' },
+    equipment: { kind: 'bench_seated', handProp: 'dumbbells', closedTrail: false },
     trailBone: 'handR',
     startPose: {
-      bodyPitch: -4, spineFlex: 0, gripMode: 'bar_locked', fingerCurl: 0.90,
+      bodyPitch: -4, spineFlex: 0, gripMode: 'pronated_v', fingerCurl: 0.90,
       hipFlex: 88, hipAbd: 12, kneeFlex: 88,
       ikFeet: BENCH_FEET_SEATED,
       ikHands: {
-        L: { pos: [0.28, 1.33, 0.10], pole: [0.40, 1.02, 0.16] },
-        R: { pos: [-0.28, 1.33, 0.10], pole: [-0.40, 1.02, 0.16] },
+        L: { pos: [0.33, 1.17, 0.16], pole: [0.33, 0.87, 0.17] },
+        R: { pos: [-0.33, 1.17, 0.16], pole: [-0.33, 0.87, 0.17] },
       },
     },
     peakPose: {
-      bodyPitch: -4, spineFlex: 0, gripMode: 'bar_locked', fingerCurl: 0.90,
+      bodyPitch: -4, spineFlex: 0, gripMode: 'pronated_v', fingerCurl: 0.90,
       hipFlex: 88, hipAbd: 12, kneeFlex: 88,
       ikFeet: BENCH_FEET_SEATED,
       ikHands: {
-        L: { pos: [0.18, 1.66, 0.06], pole: [0.36, 1.46, 0.18] },
-        R: { pos: [-0.18, 1.66, 0.06], pole: [-0.36, 1.46, 0.18] },
+        L: { pos: [0.19, 1.61, 0.11], pole: [0.28, 1.33, 0.16] },
+        R: { pos: [-0.19, 1.61, 0.11], pole: [-0.28, 1.33, 0.16] },
       },
     },
     startLabel: 'Halteres na altura das orelhas',
-    peakLabel: 'Extensão no plano escapular (30°)',
-    returnLabel: 'Descida controlada (3s)',
-    startCue: 'Banco a ~85°, lombar encostada e cotovelos 30° à frente do plano frontal.',
-    peakCue: 'Empurre convergindo suavemente no topo sem bater os halteres.',
+    peakLabel: 'Empurro no plano escapular (15° cotovelo)',
+    returnLabel: 'Descida vertical controlada (3s)',
+    startCue: 'Antebraços estritamente verticais (punhos sobre cotovelos) na linha das orelhas/maxilar.',
+    peakCue: 'Empurre suavemente até ~12–15° de flexão final nos cotovelos sem bater os halteres.',
   }),
 
   // 029 - Desenvolvimento Arnold (3-0-2-0)
   desenvolvimento_arnold: () => {
     const tl = parseTempoString('3-0-2-0', false);
-    const seated = {
+    const makeStage = (x, y, z, px, py, pz, twist) => ({
       bodyPitch: -4, spineFlex: 0, gripMode: 'twist_fk', fingerCurl: 0.90,
+      forearmTwist: twist,
       hipFlex: 88, hipAbd: 12, kneeFlex: 88,
       ikFeet: BENCH_FEET_SEATED,
-    };
-    const pStart = { ...seated, shoulderFlex: 58, shoulderAbd: 12, shoulderRot: -14, elbowFlex: 112, forearmTwist: 82 };
-    const pMid   = { ...seated, shoulderFlex: 102, shoulderAbd: 58, shoulderRot: 28, elbowFlex: 72, forearmTwist: 0 };
-    const pTop   = { ...seated, shoulderFlex: 148, shoulderAbd: 32, shoulderRot: 24, elbowFlex: 16, forearmTwist: -82 };
-    const midCon = tl.t1 * 0.45;
-    const midEcc = tl.t2 + (tl.t3 - tl.t2) * 0.55;
+      ikHands: {
+        L: { pos: [x, y, z], pole: [px, py, pz] },
+        R: { pos: [-x, y, z], pole: [-px, py, pz] },
+      },
+    });
+    const pStart = makeStage(0.18, 1.16, 0.25, 0.20, 0.88, 0.24, 82);
+    const pOpen  = makeStage(0.38, 1.24, 0.15, 0.38, 0.92, 0.17, 0);
+    const pTop   = makeStage(0.19, 1.61, 0.10, 0.28, 1.33, 0.16, -82);
+    const tOpenUp = tl.t1 * 0.45;
+    const tOpenDn = tl.t2 + (tl.t3 - tl.t2) * 0.55;
     return {
       defaultPreset: 'iso',
       cameraDist: 3.05,
-      cameraTargetY: 1.02,
+      cameraTargetY: 1.04,
       durationSec: tl.durationSec,
       groundMode: 'bench_seated',
-      equipment: { kind: 'bench_seated', handProp: 'dumbbells', closedTrail: true },
+      equipment: { kind: 'bench_seated', handProp: 'dumbbells', closedTrail: false },
       trailBone: 'handR',
+      trailOffset: [-0.04, 0, 0],
       tempo: tl,
       keyframes: [
-        { t: 0.0, ease: 'concentric', pose: pStart, phaseLabel: 'Supinado à frente do peito', cue: 'Palmas voltadas para você na frente do peitoral; tronco fixo a 85°.', activation: 0.30 },
-        { t: midCon, ease: 'smoother', pose: pMid, phaseLabel: 'Rotação + abdução contínua', cue: 'Abra os cotovelos rodando os antebraços progressivamente durante a subida.', activation: 0.85 },
-        { t: tl.t1, ease: 'eccentric', pose: pTop, phaseLabel: 'Lockout pronado acima (170°)', cue: 'Finalize com palmas à frente no topo sem encolher os ombros.', activation: 1.0 },
-        { t: midEcc, ease: 'smoother', pose: pMid, phaseLabel: 'Rotação reversa controlada (3s)', cue: 'Gire de volta para supinação enquanto desce os halteres.', activation: 0.65 },
-        { t: 1.0, pose: pStart, phaseLabel: 'Supinado à frente do peito', cue: 'Halteres alinhados à frente dos ombros.', activation: 0.30 },
+        { t: 0.0, ease: 'smoother', pose: pStart, phaseLabel: 'Supinado à frente do peito superior', cue: 'Palmas voltadas para você abaixo do queixo e cotovelos sob os punhos.', activation: 0.28 },
+        { t: tOpenUp, ease: 'smoother', pose: pOpen, phaseLabel: 'Abertura externa + rotação neutra', travelLabel: 'Empurro pronado acima (15° cotovelo)', cue: 'Abra lateralmente até a linha das orelhas rodando sem cruzar a linha média.', activation: 0.72 },
+        { t: tl.t1, ease: 'smoother', pose: pTop, phaseLabel: 'Empurro pronado acima (15° cotovelo)', cue: 'Empurre acima dos ombros mantendo cotovelos em 12–15° sem bater.', activation: 1.0 },
+        { t: tOpenDn, ease: 'smoother', pose: pOpen, phaseLabel: 'Descida lateral controlada (3s)', cue: 'Desça com antebraços verticais até a linha das orelhas.', activation: 0.65 },
+        { t: 1.0, pose: pStart, phaseLabel: 'Fechamento supinado à frente do peito', cue: 'Feche suavemente girando para supinado sem tocar no rosto.', activation: 0.28 },
       ],
     };
   },
@@ -633,31 +656,31 @@ const BUILDERS_121 = {
     cameraTargetY: 1.04,
     startsAtTop: false,
     groundMode: 'bench_seated',
-    equipment: { kind: 'shoulder_press_machine' },
+    equipment: { kind: 'shoulder_press_machine', closedTrail: false },
     trailBone: 'handR',
     startPose: {
-      bodyPitch: -4, spineFlex: 0, scapularRhythmScale: 0.35, gripMode: 'bar_locked', fingerCurl: 0.90,
+      bodyPitch: -4, spineFlex: 0, scapularRhythmScale: 0, gripMode: 'pronated_v', fingerCurl: 0.90,
       hipFlex: 88, hipAbd: 12, kneeFlex: 88,
       ikFeet: BENCH_FEET_SEATED,
       ikHands: {
-        L: { pos: [0.32, 1.35, 0.06], pole: [0.42, 1.02, 0.12] },
-        R: { pos: [-0.32, 1.35, 0.06], pole: [-0.42, 1.02, 0.12] },
+        L: { pos: [0.34, 1.18, 0.15], pole: [0.34, 0.88, 0.17] },
+        R: { pos: [-0.34, 1.18, 0.15], pole: [-0.34, 0.88, 0.17] },
       },
     },
     peakPose: {
-      bodyPitch: -4, spineFlex: 0, scapularRhythmScale: 0.35, gripMode: 'bar_locked', fingerCurl: 0.90,
+      bodyPitch: -4, spineFlex: 0, scapularRhythmScale: 0, gripMode: 'pronated_v', fingerCurl: 0.90,
       hipFlex: 88, hipAbd: 12, kneeFlex: 88,
       ikFeet: BENCH_FEET_SEATED,
       ikHands: {
-        L: { pos: [0.24, 1.65, 0.05], pole: [0.38, 1.44, 0.14] },
-        R: { pos: [-0.24, 1.65, 0.05], pole: [-0.38, 1.44, 0.14] },
+        L: { pos: [0.22, 1.60, 0.11], pole: [0.34, 1.33, 0.17] },
+        R: { pos: [-0.22, 1.60, 0.11], pole: [-0.34, 1.33, 0.17] },
       },
     },
-    startLabel: 'Manoplas na altura dos ombros',
-    peakLabel: 'Empurro guiado (170°)',
+    startLabel: 'Manoplas na altura dos ombros/orelhas',
+    peakLabel: 'Empurro guiado convergente (12–15°)',
     returnLabel: 'Descida controlada (3s)',
-    startCue: 'Costas e cabeça no encosto com pés firmes no chão.',
-    peakCue: 'Estenda sem elevar as escápulas em direção às orelhas.',
+    startCue: 'Cabeça apoiada no encosto, antebraços verticais e ombros baixos.',
+    peakCue: 'Pare com cotovelos em 12–15° ligeiramente à frente da cabeça sem travar.',
   }),
 
   // 032 - Elevação lateral na polia (3-0-1-1)
@@ -720,37 +743,52 @@ const BUILDERS_121 = {
   }),
 
   // 036 - Crucifixo inverso na máquina (3-0-1-1)
-  crucifixo_inverso_maquina: () => makeRepSpec({
-    defaultPreset: 'top',
-    tempo: '3-0-1-1',
-    startsAtTop: false,
-    groundMode: 'bench_seated',
-    equipment: { kind: 'peck_deck', reverseFacing: true },
-    trailBone: 'handR',
-    startPose: {
-      rootPos: [0, 0, 0.02], bodyPitch: 8, spineFlex: 0, scapulaRetract: 0, gripMode: 'neutral', fingerCurl: 0.92,
-      hipFlex: 84, hipAbd: 12, kneeFlex: 88,
-      ikFeet: BENCH_FEET_SEATED,
-      ikHands: {
-        L: { pos: [0.20, 1.00, 0.56], pole: [0.46, 0.96, 0.26] },
-        R: { pos: [-0.20, 1.00, 0.56], pole: [-0.46, 0.96, 0.26] },
-      },
-    },
-    peakPose: {
-      rootPos: [0, 0, 0.02], bodyPitch: 8, spineFlex: 0, scapulaRetract: 10, gripMode: 'neutral', fingerCurl: 0.92,
-      hipFlex: 84, hipAbd: 12, kneeFlex: 88,
-      ikFeet: BENCH_FEET_SEATED,
-      ikHands: {
-        L: { pos: [0.62, 1.00, 0.02], pole: [0.50, 0.96, -0.10] },
-        R: { pos: [-0.62, 1.00, 0.02], pole: [-0.50, 0.96, -0.10] },
-      },
-    },
-    startLabel: 'Manoplas na altura dos ombros (ΔY=0)',
-    peakLabel: 'Abdução horizontal pura (-75°)',
-    returnLabel: 'Fechamento controlado (3s)',
-    startCue: 'Peito no suporte, rosto e joelhos livres da coluna; cotovelos em 12–15°.',
-    peakCue: 'Abra estritamente no plano horizontal na altura dos ombros (ΔY=0).',
-  }),
+  crucifixo_inverso_maquina: () => {
+    const tl = parseTempoString('3-0-1-1', false);
+    const shX = 0.188;
+    const shY = 1.01;
+    const shZ = 0.09;
+    const radXZ = 0.595; // locks elbows strictly 12-16 deg at exact shoulder Y=1.01
+    const mk = (deg) => {
+      const th = (deg * Math.PI) / 180;
+      const hx = shX + radXZ * Math.cos(th);
+      const hz = shZ + radXZ * Math.sin(th);
+      const px = shX + 0.36 * Math.cos(th - 0.32);
+      const pz = shZ + 0.36 * Math.sin(th - 0.32);
+      return {
+        rootPos: [0, 0, -0.02], bodyPitch: 8, spineFlex: 0, scapulaRetract: 6, gripMode: 'neutral_smooth', fingerCurl: 0.92,
+        hipFlex: 84, hipAbd: 12, kneeFlex: 88,
+        ikFeet: BENCH_FEET_SEATED,
+        ikHands: {
+          L: { pos: [hx, shY, hz], pole: [px, shY - 0.01, pz] },
+          R: { pos: [-hx, shY, hz], pole: [-px, shY - 0.01, pz] },
+        },
+      };
+    };
+    const pStart = mk(94);
+    const pMid1  = mk(60);
+    const pMid2  = mk(26);
+    const pOpen  = mk(-6);
+    return {
+      defaultPreset: 'top',
+      durationSec: tl.durationSec,
+      groundMode: 'bench_seated',
+      equipment: { kind: 'peck_deck', reverseFacing: true, closedTrail: false },
+      trailBone: 'handR',
+      tempo: tl,
+      keyframes: [
+        { t: 0.0, ease: 'linear', pose: pStart, phaseLabel: 'Braços à frente na linha dos ombros', cue: 'Manoplas à frente (cotovelos 12–15°) com peito apoiado e rosto livre.', activation: 0.25 },
+        { t: tl.t1 * 0.33, ease: 'linear', pose: pMid1, phaseLabel: 'Abdução horizontal em arco', cue: 'Abra em arco circular horizontal estritamente na altura dos ombros.', activation: 0.55 },
+        { t: tl.t1 * 0.67, ease: 'linear', pose: pMid2, phaseLabel: 'Abdução horizontal em arco', cue: 'Mantenha ΔY=0 e cotovelos travados em 12–15°.', activation: 0.80 },
+        { t: tl.t1, ease: 'smoother', pose: pOpen, phaseLabel: 'Abdução horizontal pura (1s)', cue: 'Alinhe com os ombros mantendo cotovelos fixos em 12–15°.', activation: 1.0 },
+        { t: tl.t2, ease: 'linear', pose: pOpen, phaseLabel: 'Abdução horizontal pura (1s)', cue: 'Pausa isométrica lateral sem deixar os braços caírem.', activation: 0.94 },
+        { t: tl.t2 + (tl.t3 - tl.t2) * 0.33, ease: 'linear', pose: pMid2, phaseLabel: 'Fechamento controlado (3s)', cue: 'Retorne suavemente mantendo ΔY=0.', activation: 0.72 },
+        { t: tl.t2 + (tl.t3 - tl.t2) * 0.67, ease: 'linear', pose: pMid1, phaseLabel: 'Fechamento controlado (3s)', cue: 'Braços estendidos em arco circular limpo até a frente.', activation: 0.45 },
+        { t: tl.t3, ease: 'smoother', pose: pStart, phaseLabel: 'Pausa à frente (1s)', cue: 'Ombros baixos e coluna firme contra o apoio.', activation: 0.25 },
+        { t: 1.0, pose: pStart, phaseLabel: 'Braços à frente na linha dos ombros', cue: 'Cotovelos fixos em 12–15° o tempo todo.', activation: 0.25 },
+      ],
+    };
+  },
 
   // ---------------- BÍCEPS & ANTEBRAÇO (5 variantes) ----------------
   // 039 - Rosca alternada com halteres (3-0-1-1 por lado, alternada)
@@ -1010,40 +1048,41 @@ const BUILDERS_121 = {
   // 056 - Tríceps no banco (3-0-1-0)
   triceps_banco: () => makeRepSpec({
     defaultPreset: 'iso',
-    cameraDist: 3.55,
-    cameraTargetY: 0.68,
+    cameraDist: 3.15,
+    cameraTargetY: 0.52,
     tempo: '3-0-1-0',
     startsAtTop: true,
     groundMode: 'manual',
-    equipment: { kind: 'bench_flat' },
+    equipment: { kind: 'bench_flat', crosswise: true, benchOffsetZ: -0.25, closedTrail: false },
     trailBone: 'pelvis',
     startPose: {
-      rootPos: [0, -0.32, 0.72], bodyPitch: 12, spineFlex: 0, scapularRhythmScale: 0, gripMode: 'flat_floor', fingerCurl: 0.0,
+      rootPos: [0, -0.42, 0.07], bodyPitch: 6, spineFlex: 0, scapularRhythmScale: 0, gripMode: 'flat_bench_forward', fingerCurl: 0.0,
       ikFeet: {
-        L: { pos: [0.14, 0.03, 1.48], pole: [0.15, 0.34, 1.10], flat: false, toeForward: [0, 0.72, 0.69] },
-        R: { pos: [-0.14, 0.03, 1.48], pole: [-0.15, 0.34, 1.10], flat: false, toeForward: [0, 0.72, 0.69] },
+        L: { pos: [0.14, 0.02, 0.93], pole: [0.15, 0.24, 0.50], flat: false, toeForward: [0, 0.78, 0.62] },
+        R: { pos: [-0.14, 0.02, 0.93], pole: [-0.15, 0.24, 0.50], flat: false, toeForward: [0, 0.78, 0.62] },
       },
       ikHands: {
-        L: { pos: [0.24, 0.468, 0.49], pole: [0.25, 0.68, 0.14], flatFloor: true, targetIsWrist: true },
-        R: { pos: [-0.24, 0.468, 0.49], pole: [-0.25, 0.68, 0.14], flatFloor: true, targetIsWrist: true },
+        L: { pos: [0.22, 0.455, -0.09], pole: [0.22, 0.58, -0.52], targetIsWrist: true },
+        R: { pos: [-0.22, 0.455, -0.09], pole: [-0.22, 0.58, -0.52], targetIsWrist: true },
       },
     },
     peakPose: {
-      rootPos: [0, -0.52, 0.72], bodyPitch: 12, spineFlex: 0, scapularRhythmScale: 0, gripMode: 'flat_floor', fingerCurl: 0.0,
+      rootPos: [0, -0.66, 0.07], bodyPitch: 6, spineFlex: 0, scapularRhythmScale: 0, gripMode: 'flat_bench_forward', fingerCurl: 0.0,
       ikFeet: {
-        L: { pos: [0.14, 0.03, 1.48], pole: [0.15, 0.28, 1.10], flat: false, toeForward: [0, 0.72, 0.69] },
-        R: { pos: [-0.14, 0.03, 1.48], pole: [-0.15, 0.28, 1.10], flat: false, toeForward: [0, 0.72, 0.69] },
+        L: { pos: [0.14, 0.02, 0.93], pole: [0.15, 0.22, 0.50], flat: false, toeForward: [0, 0.78, 0.62] },
+        R: { pos: [-0.14, 0.02, 0.93], pole: [-0.15, 0.22, 0.50], flat: false, toeForward: [0, 0.78, 0.62] },
       },
       ikHands: {
-        L: { pos: [0.24, 0.468, 0.49], pole: [0.26, 0.68, 0.08], flatFloor: true, targetIsWrist: true },
-        R: { pos: [-0.24, 0.468, 0.49], pole: [-0.26, 0.68, 0.08], flatFloor: true, targetIsWrist: true },
+        L: { pos: [0.22, 0.455, -0.09], pole: [0.22, 0.58, -0.52], targetIsWrist: true },
+        R: { pos: [-0.22, 0.455, -0.09], pole: [-0.22, 0.58, -0.52], targetIsWrist: true },
       },
     },
-    startLabel: 'Quadril suspenso à frente da borda frontal',
-    peakLabel: 'Descida vertical (cotovelos a 90° em -Z)',
+    startLabel: 'Quadril suspenso junto ao banco',
+    eccentricLabel: 'Descida vertical a 90° (3s)',
+    peakLabel: 'Flexão de 90° (cotovelos em -Z)',
     returnLabel: 'Subida firme estendendo',
-    startCue: 'Mãos na borda frontal (+Z) e quadril 100% suspenso fora do banco; calcanhares à frente.',
-    peakCue: 'Desça verticalmente rente à frente do banco mantendo cotovelos para trás (-Z).',
+    startCue: 'Banco transversal; dedos apontados para +Z envolvendo a borda e calcanhares fixos no solo.',
+    peakCue: 'Desça 24–26 cm verticalmente rente ao banco levando os cotovelos para trás (-Z).',
   }),
 
   // ---------------- QUADRÍCEPS (7 variantes) ----------------
@@ -1083,36 +1122,37 @@ const BUILDERS_121 = {
     tempo: '3-1-1-0',
     startsAtTop: true,
     groundMode: 'manual',
-    equipment: { kind: 'hack_squat' },
+    equipment: { kind: 'hack_squat', closedTrail: false },
     trailBone: 'pelvis',
     trailOffset: [0.42, 0, 0],
     startPose: {
-      rootPos: [0, 0.04, -0.02], bodyPitch: -32, spineFlex: 0, gripMode: 'neutral', fingerCurl: 0.92,
+      rootPos: [0, 0.02, -0.12], bodyPitch: -45, spineFlex: 0, neckFlex: 10, gripMode: 'neutral', fingerCurl: 0.96,
       ikHands: {
-        L: { pos: [0.27, 1.48, -0.18], pole: [0.34, 1.18, -0.14] },
-        R: { pos: [-0.27, 1.48, -0.18], pole: [-0.34, 1.18, -0.14] },
+        L: { pos: [0.27, 1.34, -0.31], pole: [0.34, 1.02, -0.26] },
+        R: { pos: [-0.27, 1.34, -0.31], pole: [-0.34, 1.02, -0.26] },
       },
       ikFeet: {
-        L: { pos: [0.18, 0.20, 0.44], pole: [0.20, 0.56, 0.68], flat: false, toeForward: [0, 0.53, 0.85] },
-        R: { pos: [-0.18, 0.20, 0.44], pole: [-0.20, 0.56, 0.68], flat: false, toeForward: [0, 0.53, 0.85] },
+        L: { pos: [0.18, 0.21, 0.43], pole: [0.20, 0.56, 0.68], flat: false, toeForward: [0, 0.707, 0.707] },
+        R: { pos: [-0.18, 0.21, 0.43], pole: [-0.20, 0.56, 0.68], flat: false, toeForward: [0, 0.707, 0.707] },
       },
     },
     peakPose: {
-      rootPos: [0, -0.316, -0.243], bodyPitch: -32, spineFlex: 0, gripMode: 'neutral', fingerCurl: 0.92,
+      rootPos: [0, -0.32, 0.22], bodyPitch: -45, spineFlex: 0, neckFlex: 10, gripMode: 'neutral', fingerCurl: 0.96,
       ikHands: {
-        L: { pos: [0.27, 1.12, -0.40], pole: [0.34, 0.82, -0.36] },
-        R: { pos: [-0.27, 1.12, -0.40], pole: [-0.34, 0.82, -0.36] },
+        L: { pos: [0.27, 1.00, 0.03], pole: [0.34, 0.68, 0.08] },
+        R: { pos: [-0.27, 1.00, 0.03], pole: [-0.34, 0.68, 0.08] },
       },
       ikFeet: {
-        L: { pos: [0.18, 0.20, 0.44], pole: [0.20, 0.48, 0.82], flat: false, toeForward: [0, 0.53, 0.85] },
-        R: { pos: [-0.18, 0.20, 0.44], pole: [-0.20, 0.48, 0.82], flat: false, toeForward: [0, 0.53, 0.85] },
+        L: { pos: [0.18, 0.21, 0.43], pole: [0.20, 0.52, 0.86], flat: false, toeForward: [0, 0.707, 0.707] },
+        R: { pos: [-0.18, 0.21, 0.43], pole: [-0.20, 0.52, 0.86], flat: false, toeForward: [0, 0.707, 0.707] },
       },
     },
-    startLabel: 'Extensão segura (8°)',
-    peakLabel: 'Flexão profunda no Hack (120°)',
-    returnLabel: 'Empurre na plataforma 45°',
-    startCue: 'Costas e ombros fixos no carrinho 45°; calcanhares colados na plataforma.',
-    peakCue: 'Desça 3s sem tirar os calcanhares e suba sem travar bruscamente os joelhos.',
+    startLabel: 'Extensão segura (8–10°)',
+    eccentricLabel: 'Descida paralela aos trilhos 45° (3s)',
+    peakLabel: 'Flexão profunda no Hack (118°, 1s)',
+    returnLabel: 'Empurre nos trilhos 45°',
+    startCue: 'Costas/glúteos colados ao carrinho e mãos travadas nas pegas das almofadas.',
+    peakCue: 'Deslize estritamente paralelo aos trilhos 45° mantendo calcanhares planos na placa.',
   }),
 
   // 061 - Agachamento frontal / Front Squat (3-1-1-0)
@@ -1121,32 +1161,41 @@ const BUILDERS_121 = {
     tempo: '3-1-1-0',
     startsAtTop: true,
     groundMode: 'feet',
-    equipment: { kind: 'none', handProp: 'barbell_front' },
+    equipment: { kind: 'none', handProp: 'barbell_front', closedTrail: false },
     trailBone: 'barMid',
-    trailOffset: [0.58, 0, 0],
+    trailOffset: [0.58, 0, 0.22],
     startPose: {
-      bodyPitch: 6, spineFlex: 0, scapularRhythmScale: 0, gripMode: 'supinated', fingerCurl: 0.78,
-      shoulderFlex: 64, shoulderAbd: 10, elbowFlex: 118, wristFlex: -32,
+      bodyPitch: 4, spineFlex: 0, scapularRhythmScale: 0.55,
+      gripMode: 'bar_locked', fingerCurl: 0.88,
       hipFlex: 4, hipAbd: 12, kneeFlex: 6,
       ikFeet: {
         L: { pos: [0.19, 0.0, 0.04], pole: [0.24, 0.45, 0.55] },
         R: { pos: [-0.19, 0.0, 0.04], pole: [-0.24, 0.45, 0.55] },
       },
+      ikHands: {
+        L: { pos: [0.26, 1.42, 0.205], pole: [0.26, 1.38, 0.56] },
+        R: { pos: [-0.26, 1.42, 0.205], pole: [-0.26, 1.38, 0.56] },
+      },
     },
     peakPose: {
       rootPos: [0, -0.45, -0.06],
-      bodyPitch: 11, spineFlex: 0, scapularRhythmScale: 0, gripMode: 'supinated', fingerCurl: 0.78,
-      shoulderFlex: 64, shoulderAbd: 10, elbowFlex: 118, wristFlex: -32,
+      bodyPitch: 10, spineFlex: 0, scapularRhythmScale: 0.55,
+      gripMode: 'bar_locked', fingerCurl: 0.88,
       ikFeet: {
         L: { pos: [0.19, 0.0, 0.04], pole: [0.26, 0.45, 0.60] },
         R: { pos: [-0.19, 0.0, 0.04], pole: [-0.26, 0.45, 0.60] },
       },
+      ikHands: {
+        L: { pos: [0.26, 0.96, 0.196], pole: [0.26, 0.92, 0.55] },
+        R: { pos: [-0.26, 0.96, 0.196], pole: [-0.26, 0.92, 0.55] },
+      },
     },
-    startLabel: 'Front rack (cotovelos altos)',
-    peakLabel: 'Agachamento vertical (125°)',
-    returnLabel: 'Subida mantendo cotovelos em +Z',
-    startCue: 'Barra apoiada nos deltoides anteriores com cotovelos apontando para +Z.',
-    peakCue: 'Tronco ereto (+10°) sem deixar os cotovelos caírem na base.',
+    startLabel: 'Front rack (cotovelos altos em +Z)',
+    eccentricLabel: 'Descida vertical mantendo cotovelos altos (3s)',
+    peakLabel: 'Agachamento vertical profundo (125°, 1s)',
+    returnLabel: 'Subida mantendo barra nos deltoides',
+    startCue: 'Barra apoiada nos deltoides anteriores abaixo do queixo com mãos simétricas sob a barra.',
+    peakCue: 'Úmeros quase paralelos ao chão em +Z do início ao fim sem deixar o tronco tombar.',
   }),
 
   // 062 - Agachamento taça / Goblet (3-1-1-0)
@@ -1303,36 +1352,53 @@ const BUILDERS_121 = {
   }),
 
   // 069 - Sissy squat (3-0-1-0)
-  sissy_squat: () => makeRepSpec({
-    defaultPreset: 'side',
-    tempo: '3-0-1-0',
-    startsAtTop: true,
-    groundMode: 'feet',
-    equipment: { kind: 'sissy_squat_bench' },
-    trailBone: 'pelvis',
-    trailOffset: [0.38, 0, 0],
-    startPose: {
-      rootPos: [0, -0.02, 0.02], bodyPitch: -4, spineFlex: 0, gripMode: 'neutral', fingerCurl: 0.4,
-      shoulderFlex: 28, shoulderAbd: 16, elbowFlex: 84,
+  sissy_squat: () => {
+    const tl = parseTempoString('3-0-1-0', true);
+    const sharedArms = {
+      spineFlex: 0, gripMode: 'natural', fingerCurl: 0.15,
+      shoulderFlex: 20, shoulderAbd: -12, shoulderRot: -64, elbowFlex: 128,
+    };
+    const pTop = {
+      ...sharedArms,
+      rootPos: [0, 0.01, 0.00], bodyPitch: 0, neckFlex: 0,
       ikFeet: {
-        L: { pos: [0.14, 0.02, 0.02], pole: [0.15, 0.46, 0.50] },
-        R: { pos: [-0.14, 0.02, 0.02], pole: [-0.15, 0.46, 0.50] },
+        L: { pos: [0.14, 0.01, 0.08], pole: [0.14, 0.46, 0.48] },
+        R: { pos: [-0.14, 0.01, 0.08], pole: [-0.14, 0.46, 0.48] },
       },
-    },
-    peakPose: {
-      rootPos: [0, -0.31, -0.26], bodyPitch: -46, spineFlex: 0, gripMode: 'neutral', fingerCurl: 0.4,
-      shoulderFlex: 32, shoulderAbd: 16, elbowFlex: 84,
+    };
+    const pMid = {
+      ...sharedArms,
+      rootPos: [0, -0.15, -0.30], bodyPitch: -42, neckFlex: 8,
       ikFeet: {
-        L: { pos: [0.14, 0.02, 0.02], pole: [0.15, 0.32, 0.72] },
-        R: { pos: [-0.14, 0.02, 0.02], pole: [-0.15, 0.32, 0.72] },
+        L: { pos: [0.14, 0.01, 0.08], pole: [0.14, 0.45, 0.50] },
+        R: { pos: [-0.14, 0.01, 0.08], pole: [-0.14, 0.45, 0.50] },
       },
-    },
-    startLabel: 'Canelas presas no suporte',
-    peakLabel: 'Flexão Sissy (110°) com quadril estendido',
-    returnLabel: 'Extensão pelos quadríceps',
-    startCue: 'Pés e canelas travados no banco Sissy; tronco e coxas alinhados.',
-    peakCue: 'Mantenha os glúteos contraídos (Hips 0°) evitando hiperextensão lombar.',
-  }),
+    };
+    const pBot = {
+      ...sharedArms,
+      rootPos: [0, -0.49, -0.38], bodyPitch: -76, neckFlex: 16,
+      ikFeet: {
+        L: { pos: [0.14, 0.01, 0.08], pole: [0.14, 0.44, 0.52] },
+        R: { pos: [-0.14, 0.01, 0.08], pole: [-0.14, 0.44, 0.52] },
+      },
+    };
+    return {
+      defaultPreset: 'side',
+      durationSec: tl.durationSec,
+      groundMode: 'feet',
+      equipment: { kind: 'sissy_squat_bench', closedTrail: false },
+      trailBone: 'pelvis',
+      trailOffset: [-0.30, 0, -0.10],
+      tempo: tl,
+      keyframes: [
+        { t: 0.0, ease: 'linear', pose: pTop, phaseLabel: 'Postura ereta (canelas travadas no suporte)', travelLabel: 'Descida em prancha reta (3s)', cue: 'Pés planos, rolo frontal no dorso dos pés, braços cruzados no peito e joelhos quase retos.', activation: 0.25 },
+        { t: tl.t1 * 0.5, ease: 'linear', pose: pMid, phaseLabel: 'Descida em prancha reta (3s)', cue: 'Pivoteie rigidamente nos joelhos mantendo quadril em 0°.', activation: 0.65 },
+        { t: tl.t1, ease: 'smoother', pose: pBot, phaseLabel: 'Flexão Sissy (105°–110°) com quadril estendido', travelLabel: 'Extensão pelos quadríceps', cue: 'Joelhos→quadris→ombros em prancha reta rígida com queixo recolhido.', activation: 1.0 },
+        { t: tl.t2 + (tl.t3 - tl.t2) * 0.5, ease: 'linear', pose: pMid, phaseLabel: 'Extensão pelos quadríceps', cue: 'Suba mantendo arco circular limpo nos joelhos.', activation: 0.62 },
+        { t: 1.0, pose: pTop, phaseLabel: 'Postura ereta (canelas travadas no suporte)', cue: 'Retorne até extensão segura (5–8°).', activation: 0.25 },
+      ],
+    };
+  },
 
   // ---------------- POSTERIOR E GLÚTEOS (6 variantes) ----------------
   // 071 - Stiff com halteres (3-1-1-0)
@@ -1544,29 +1610,38 @@ const BUILDERS_121 = {
     tempo: '3-1-1-1',
     startsAtTop: false,
     groundMode: 'manual',
-    equipment: { kind: 'leg_press', calfMode: true },
+    equipment: { kind: 'leg_press', calfMode: true, closedTrail: false },
     trailBone: 'footR',
+    trailOffset: [-0.36, -0.10, -0.08],
     startPose: {
-      rootPos: [0, -0.42, -0.22], bodyPitch: -54, spineFlex: 0, neckFlex: 18, gripMode: 'neutral', fingerCurl: 0.90,
-      hipFlex: 82, hipAbd: 10, kneeFlex: 12, ankleFlex: 20, footFlat: false,
+      rootPos: [0, -0.42, -0.22], bodyPitch: -54, spineFlex: 0, neckFlex: 18, gripMode: 'neutral', fingerCurl: 0.96,
+      hipFlex: 82, hipAbd: 10, kneeFlex: 12,
+      ikFeet: {
+        L: { pos: [0.15, 1.077, 0.393], targetIsFootBone: true, pole: [0.15, 0.92, -0.10], flat: false, toeForward: [0, 0.454, -0.891] },
+        R: { pos: [-0.15, 1.077, 0.393], targetIsFootBone: true, pole: [-0.15, 0.92, -0.10], flat: false, toeForward: [0, 0.454, -0.891] },
+      },
       ikHands: {
-        L: { pos: [0.28, 0.44, -0.10], pole: [0.34, 0.24, -0.26] },
-        R: { pos: [-0.28, 0.44, -0.10], pole: [-0.34, 0.24, -0.26] },
+        L: { pos: [0.28, 0.44, -0.12], pole: [0.34, 0.24, -0.26] },
+        R: { pos: [-0.28, 0.44, -0.12], pole: [-0.34, 0.24, -0.26] },
       },
     },
     peakPose: {
-      rootPos: [0, -0.42, -0.22], bodyPitch: -54, spineFlex: 0, neckFlex: 18, gripMode: 'neutral', fingerCurl: 0.90,
-      hipFlex: 82, hipAbd: 10, kneeFlex: 12, ankleFlex: -35, footFlat: false,
+      rootPos: [0, -0.42, -0.22], bodyPitch: -54, spineFlex: 0, neckFlex: 18, gripMode: 'neutral', fingerCurl: 0.96,
+      hipFlex: 82, hipAbd: 10, kneeFlex: 12,
+      ikFeet: {
+        L: { pos: [0.15, 1.077, 0.393], targetIsFootBone: true, pole: [0.15, 0.92, -0.10], flat: false, toeForward: [0, 0.985, -0.174] },
+        R: { pos: [-0.15, 1.077, 0.393], targetIsFootBone: true, pole: [-0.15, 0.92, -0.10], flat: false, toeForward: [0, 0.985, -0.174] },
+      },
       ikHands: {
-        L: { pos: [0.28, 0.44, -0.10], pole: [0.34, 0.24, -0.26] },
-        R: { pos: [-0.28, 0.44, -0.10], pole: [-0.34, 0.24, -0.26] },
+        L: { pos: [0.28, 0.44, -0.12], pole: [0.34, 0.24, -0.26] },
+        R: { pos: [-0.28, 0.44, -0.12], pole: [-0.34, 0.24, -0.26] },
       },
     },
-    startLabel: 'Antepés na borda inferior (-20° DF)',
-    peakLabel: 'Flexão plantar (+35° PF)',
+    startLabel: 'Antepés na placa (-18° DF, calcanhares livres)',
+    peakLabel: 'Flexão plantar máxima (+35° PF)',
     returnLabel: 'Alongamento lento (3s)',
-    startCue: 'Apenas antepés na borda inferior da plataforma, calcanhares livres e joelhos fixos a 12°.',
-    peakCue: 'Empurre pelos antepés (+35° PF) mantendo quadril e joelhos estritamente imóveis.',
+    startCue: 'Antepés firmes na placa (calcanhares abaixo da borda) e joelhos fixos em 12°.',
+    peakCue: 'Empurre o trenó para cima pelos antepés (+35° PF) e retorne em 3s.',
   }),
 
   // 085 - Panturrilha unilateral com halter no step (3-1-1-1)
