@@ -1,16 +1,17 @@
 {
-  "versionCode": 10,
-  "versionName": "1.6.0",
-  "tag": "v1.6.0",
-  "publishedAt": "2026-12-16T07:02:00Z",
-  "apkUrl": "https://github.com/tiagoseiboth/abacatudo-fit/releases/download/v1.6.0/abacatudo-fit-v1.6.0.apk",
-  "apkSizeBytes": 18343472,
-  "apkSha256": "7d5a8402eda18a46f66c787a188818a2b1c82f784d9ce454cc1b39d2ac357c68",
-  "releaseUrl": "https://github.com/tiagoseiboth/abacatudo-fit/releases/tag/v1.6.0",
+  "versionCode": 12,
+  "versionName": "1.8.0",
+  "tag": "v1.8.0",
+  "publishedAt": "2026-12-21T04:25:25Z",
+  "apkUrl": "https://github.com/tiagoseiboth/abacatudo-fit/releases/download/v1.8.0/abacatudo-fit-v1.8.0.apk",
+  "apkSizeBytes": 18351500,
+  "apkSha256": "eb37b072ca70b4c60e3cb52f363f6788440b77b9578d21cb4201ed7ed1cfc980",
+  "releaseUrl": "https://github.com/tiagoseiboth/abacatudo-fit/releases/tag/v1.8.0",
   "changelog": [
-    "Reconstrução de equipamentos 3D dedicados: Leg Press 45°, Cadeira Extensora, Flexora Sentada/Em Pé, Abdutora, Adutora, Panturrilha Sentado/Em Pé, Peck Deck, Desenvolvimento/Remada Máquina e Abdominal Máquina",
-    "Correção da ativação muscular unilateral estrita (recorte na linha média em exercícios unilaterais) e desbloqueio de IK no solo para movimentos suspensos",
-    "Ajuste de curvas guia verdes sem atravessar cabeça/tronco, alças laterais com contato contínuo em IK e sincronização dos rótulos de fase no HUD",
-    "Pipeline completa de auditoria cinemática (121/121 aprovados) e validação visual multimodal dos 121 exercícios do catálogo (99/121 aprovados, média 84,9)"
+    "Revisão humana R2 (v1.7.0): 25 exercícios refinados (equipamentos dedicados, alinhamento biomecânico, destaque unilateral em 019, pegada fechada em 060/063/084, front rack simétrico em 061, arco dorsal em 104, arco semicircular em 113 e sincronização de legendas no HUD)",
+    "Revisão humana R3 (v1.8.0) — Crucifixo reto (007): halteres mantidos horizontais e paralelos ao eixo longitudinal do banco (Z) durante todo o ciclo",
+    "Revisão humana R3 (v1.8.0) — Crucifixo inverso (035): cabos horizontais paralelos à coluna, duas guias verdes simétricas em leque e destaque vermelho simétrico em deltoides posteriores, romboides e trapézio médio",
+    "Revisão humana R3 (v1.8.0) — Panturrilha no leg press (084): placa elevada para liberar calcanhares, contato dos antepés calibrado pelos vértices da malha (zero penetração em 0%) e guia reta paralela aos trilhos a 45°",
+    "Auditoria cinemática e WebGL aprovada: 121/121 exercícios (44/44 variantes distintas, 0 erros de console)"
   ]
 }
