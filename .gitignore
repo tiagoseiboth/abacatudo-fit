@@ -21,4 +21,13 @@ keystore/
 .cache/
 scripts/node_modules/
 validation_report_121.json
+pwa/node_modules/
+pwa/dist/
+pwa/public/viewer3d/
+pwa/src/data/catalogSeed.json
+pwa/playwright-report/
+pwa/test-results/
+.cloudflare/
+.wrangler/
+.dev.vars*
 
