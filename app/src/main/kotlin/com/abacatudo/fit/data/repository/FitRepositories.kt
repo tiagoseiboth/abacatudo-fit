@@ -98,6 +98,11 @@ class ExerciseRepository(
         preferencesStore.bumpLocalDataRevision()
     }
 
+    suspend fun setExerciseFavorite(exerciseId: String, isFavorite: Boolean) {
+        exerciseDao.setFavorite(exerciseId, if (isFavorite) 1 else 0, System.currentTimeMillis())
+        preferencesStore.bumpLocalDataRevision()
+    }
+
     suspend fun deleteOrArchiveExercise(exerciseId: String) {
         val templateRefs = exerciseDao.countTemplateRefs(exerciseId)
         val sessionRefs = exerciseDao.countSessionRefs(exerciseId)
@@ -192,6 +197,49 @@ class WorkoutRepository(
     suspend fun deleteTemplate(templateId: String) {
         templateDao.deleteTemplate(templateId)
         preferencesStore.bumpLocalDataRevision()
+    }
+
+    suspend fun duplicateTemplate(template: WorkoutTemplate, nextSortOrder: Int) {
+        val newId = "tpl_${UUID.randomUUID()}"
+        val copy = template.copy(
+            id = newId,
+            name = "${template.name} (cópia)".take(80),
+            sortOrder = nextSortOrder,
+            updatedAtEpochMs = System.currentTimeMillis(),
+            exercises = template.exercises.sortedBy { it.orderIndex }.mapIndexed { idx, item ->
+                item.copy(
+                    id = "${newId}_item_$idx",
+                    templateId = newId,
+                    orderIndex = idx,
+                )
+            },
+        )
+        saveTemplate(copy)
+    }
+
+    suspend fun updateTemplateFromSession(session: WorkoutSession) {
+        val tplId = session.templateId ?: return
+        val existingTemplates = templateDao.getTemplatesOnce()
+        val tpl = existingTemplates.firstOrNull { it.id == tplId } ?: return
+        val updatedItems = session.exercises
+            .sortedBy { it.orderIndex }
+            .mapIndexedNotNull { idx, se ->
+                val exId = se.exerciseId ?: return@mapIndexedNotNull null
+                val workingCount = se.sets.count { it.setType != SetType.WARMUP }.coerceIn(1, 20)
+                TemplateExerciseItem(
+                    id = "${tplId}_item_${idx}_${UUID.randomUUID().toString().take(6)}",
+                    templateId = tplId,
+                    exerciseId = exId,
+                    orderIndex = idx,
+                    supersetGroupId = se.supersetGroupId,
+                    targetSetsCount = workingCount,
+                    targetRepsLabel = "8-12",
+                    targetDurationSec = null,
+                    restSec = se.restSec,
+                    notes = se.notes,
+                )
+            }
+        saveTemplate(tpl.toDomain(updatedItems))
     }
 
     suspend fun startSessionFromTemplate(template: WorkoutTemplate): WorkoutSession {
@@ -427,7 +475,7 @@ class WorkoutRepository(
                             exerciseId = ex.exerciseId!!,
                             orderIndex = idx,
                             supersetGroupId = ex.supersetGroupId,
-                            targetSetsCount = ex.sets.size.coerceIn(1, 20),
+                            targetSetsCount = ex.sets.count { it.setType != SetType.WARMUP }.coerceIn(1, 20),
                             targetRepsLabel = "8-12",
                             restSec = ex.restSec,
                             notes = ex.notes,
@@ -842,6 +890,7 @@ internal fun ExerciseEntity.toDomain() = Exercise(
     isCustom = isCustom == 1,
     isArchived = isArchived == 1,
     updatedAtEpochMs = updatedAtEpochMs,
+    isFavorite = isFavorite == 1,
 )
 
 internal fun Exercise.toEntity(updatedAt: Long) = ExerciseEntity(
@@ -862,6 +911,7 @@ internal fun Exercise.toEntity(updatedAt: Long) = ExerciseEntity(
     isCustom = if (isCustom) 1 else 0,
     isArchived = if (isArchived) 1 else 0,
     updatedAtEpochMs = updatedAt,
+    isFavorite = if (isFavorite) 1 else 0,
 )
 
 internal fun TemplateExerciseEntity.toDomain() = TemplateExerciseItem(

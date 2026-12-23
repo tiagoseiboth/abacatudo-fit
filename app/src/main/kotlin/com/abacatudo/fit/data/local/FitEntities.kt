@@ -30,6 +30,7 @@ data class ExerciseEntity(
     val isCustom: Int,
     val isArchived: Int,
     val updatedAtEpochMs: Long,
+    val isFavorite: Int = 0,
 )
 
 @Entity(

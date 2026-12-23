@@ -7,6 +7,7 @@ import type { SessionSetRecord, WorkoutSessionRecord } from '../../domain/models
 
 export interface FinishWorkoutPayload {
   notes: string;
+  updateSourceTemplate: boolean;
   publishCheckin: boolean;
   caption: string;
   selectedGroupIds: string[];
@@ -18,6 +19,7 @@ interface FinishWorkoutModalProps {
   session: WorkoutSessionRecord;
   sets: SessionSetRecord[];
   socialClient: SupabaseSocialClient;
+  hasSourceTemplateChanges?: boolean;
   onCancel: () => void;
   onConfirmFinish: (payload: FinishWorkoutPayload) => Promise<void>;
 }
@@ -26,10 +28,12 @@ export function FinishWorkoutModal({
   session,
   sets,
   socialClient,
+  hasSourceTemplateChanges = false,
   onCancel,
   onConfirmFinish,
 }: FinishWorkoutModalProps) {
   const [notes, setNotes] = useState(session.notes);
+  const [updateSourceTemplate, setUpdateSourceTemplate] = useState(false);
   const [publishCheckin, setPublishCheckin] = useState(false);
   const [caption, setCaption] = useState(session.title);
   const [groups, setGroups] = useState<GroupDto[]>([]);
@@ -96,6 +100,7 @@ export function FinishWorkoutModal({
     try {
       await onConfirmFinish({
         notes,
+        updateSourceTemplate,
         publishCheckin,
         caption,
         selectedGroupIds,
@@ -144,6 +149,21 @@ export function FinishWorkoutModal({
               onChange={(e) => setNotes(e.target.value)}
             />
           </div>
+
+          {hasSourceTemplateChanges && (
+            <label className="card row" style={{ cursor: 'pointer', gap: 10 }}>
+              <input
+                type="checkbox"
+                checked={updateSourceTemplate}
+                onChange={(e) => setUpdateSourceTemplate(e.target.checked)}
+                style={{ width: 20, height: 20, accentColor: 'var(--primary)' }}
+              />
+              <div>
+                <div style={{ fontWeight: 700, fontSize: 14 }}>Atualizar ficha com essas alterações</div>
+                <div className="tiny muted">Salva os exercícios e séries atuais de volta na ficha de origem.</div>
+              </div>
+            </label>
+          )}
 
           <div className="card stack-sm">
             <div className="switch-row" style={{ borderBottom: 'none', padding: 0 }}>

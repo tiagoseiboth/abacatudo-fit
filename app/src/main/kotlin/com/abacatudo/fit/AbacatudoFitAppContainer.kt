@@ -11,6 +11,7 @@ import com.abacatudo.fit.data.local.ExerciseCatalogSeeder
 import com.abacatudo.fit.data.local.FitDatabase
 import com.abacatudo.fit.data.local.FitSettingsDataStore
 import com.abacatudo.fit.data.local.LocalMediaStore
+import com.abacatudo.fit.data.remote.AiWorkoutClient
 import com.abacatudo.fit.data.remote.AppUpdateClient
 import com.abacatudo.fit.data.remote.SupabaseFitClient
 import com.abacatudo.fit.data.remote.SupabaseRealtimeClient
@@ -116,6 +117,7 @@ class AbacatudoFitAppContainer(context: Context) {
     )
 
     val appUpdateClient = AppUpdateClient(isOnline = connectivityObserver::isOnline)
+    val aiWorkoutClient = AiWorkoutClient(isOnline = connectivityObserver::isOnline)
 
     val appUpdateManager = AppUpdateManager(
         client = appUpdateClient,

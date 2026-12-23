@@ -27,6 +27,9 @@ import {
   type WorkoutTemplateRecord,
 } from './domain/models';
 import { adjustTimerEnd, startRestTimer, type RestTimerSnapshot } from './domain/restTimer';
+import { generateWarmupSets } from './domain/qolCalculators';
+import type { GeneratedWorkoutPlan } from './domain/offlineWorkoutGenerator';
+import { acquireScreenWakeLock, releaseScreenWakeLock } from './domain/wakeLock';
 import { AmigosTab } from './features/amigos/AmigosTab';
 import { ActiveWorkoutOverlay } from './features/ativo/ActiveWorkoutOverlay';
 import type { FinishWorkoutPayload } from './features/ativo/FinishWorkoutModal';
@@ -68,6 +71,8 @@ export function App() {
   const [timer, setTimer] = useState<RestTimerSnapshot>(EMPTY_TIMER);
   const [unreadCount, setUnreadCount] = useState(0);
   const [toast, setToast] = useState<string | null>(null);
+  const [undoBanner, setUndoBanner] = useState<{ label: string; restore: () => Promise<void> } | null>(null);
+  const undoTimerRef = useRef<number | null>(null);
   const [conflict, setConflict] = useState<{
     remote: RemoteBackupMetadata;
     reason: 'remote_changed' | 'local_empty';
@@ -79,6 +84,15 @@ export function App() {
     window.setTimeout(() => {
       setToast((prev) => (prev === msg ? null : prev));
     }, 3200);
+  }, []);
+
+  const showUndo = useCallback((label: string, restore: () => Promise<void>) => {
+    if (undoTimerRef.current) window.clearTimeout(undoTimerRef.current);
+    setUndoBanner({ label, restore });
+    undoTimerRef.current = window.setTimeout(() => {
+      setUndoBanner(null);
+      undoTimerRef.current = null;
+    }, 5000);
   }, []);
 
   const authClient = useMemo(
@@ -243,16 +257,30 @@ export function App() {
     void runAutoCloudCheck(session.userId);
   }, [booted, session?.userId, isOnline, flushPendingCheckins, runAutoCloudCheck]);
 
-  // Reenvia check-ins ao voltar para o app
+  // Reenvia check-ins ao voltar para o app e gerencia Wake Lock
   useEffect(() => {
     const onVis = () => {
-      if (document.visibilityState === 'visible' && sessionRef.current && navigator.onLine) {
-        void flushPendingCheckins();
+      if (document.visibilityState === 'visible') {
+        if (sessionRef.current && navigator.onLine) void flushPendingCheckins();
+        if (activeSessionId && activeWorkoutExpanded && prefs.keepScreenOnDuringWorkout) {
+          void acquireScreenWakeLock();
+        }
       }
     };
     document.addEventListener('visibilitychange', onVis);
     return () => document.removeEventListener('visibilitychange', onVis);
-  }, [flushPendingCheckins]);
+  }, [flushPendingCheckins, activeSessionId, activeWorkoutExpanded, prefs.keepScreenOnDuringWorkout]);
+
+  useEffect(() => {
+    if (activeSessionId && activeWorkoutExpanded && prefs.keepScreenOnDuringWorkout) {
+      void acquireScreenWakeLock();
+    } else {
+      void releaseScreenWakeLock();
+    }
+    return () => {
+      void releaseScreenWakeLock();
+    };
+  }, [activeSessionId, activeWorkoutExpanded, prefs.keepScreenOnDuringWorkout]);
 
   const persistTimer = useCallback(async (next: RestTimerSnapshot) => {
     setTimer(next);
@@ -289,6 +317,16 @@ export function App() {
     showToast(`Exercício "${ex.name}" criado!`);
   };
 
+  const handleToggleFavorite = async (exerciseId: string) => {
+    const current = await db.exercises.get(exerciseId);
+    if (!current) return;
+    await db.exercises.update(exerciseId, {
+      isFavorite: !current.isFavorite,
+      updatedAtEpochMs: Date.now(),
+    });
+    await reloadLocalData();
+  };
+
   // Handlers de Fichas
   const handleSaveTemplate = async (template: WorkoutTemplateRecord, items: TemplateExerciseRecord[]) => {
     await db.transaction('rw', [db.templates, db.templateExercises], async () => {
@@ -298,6 +336,66 @@ export function App() {
     });
     await reloadLocalData();
     showToast(`Ficha "${template.name}" salva!`);
+  };
+
+  const handleDuplicateTemplate = async (template: WorkoutTemplateRecord) => {
+    const now = Date.now();
+    const newId = createUuid('tpl');
+    const origItems = templateExercises
+      .filter((te) => te.templateId === template.id)
+      .sort((a, b) => a.orderIndex - b.orderIndex);
+    const copy: WorkoutTemplateRecord = {
+      ...template,
+      id: newId,
+      name: `${template.name} (cópia)`.slice(0, 80),
+      sortOrder: templates.length,
+      updatedAtEpochMs: now,
+    };
+    const copyItems: TemplateExerciseRecord[] = origItems.map((it, idx) => ({
+      ...it,
+      id: `${newId}_item_${idx}`,
+      templateId: newId,
+    }));
+    await handleSaveTemplate(copy, copyItems);
+  };
+
+  const handleSaveGeneratedPlan = async (plan: GeneratedWorkoutPlan) => {
+    const bySlug = new Map(exercises.map((e) => [e.slug.toLowerCase(), e]));
+    const now = Date.now();
+    await db.transaction('rw', [db.templates, db.templateExercises], async () => {
+      for (let dIdx = 0; dIdx < plan.days.length; dIdx++) {
+        const day = plan.days[dIdx];
+        const tplId = createUuid('tpl_ai');
+        await db.templates.put({
+          id: tplId,
+          name: day.name.slice(0, 80),
+          description: day.description.slice(0, 240),
+          defaultCategory: day.category,
+          sortOrder: templates.length + dIdx,
+          updatedAtEpochMs: now,
+        });
+        const items: TemplateExerciseRecord[] = [];
+        day.exercises.forEach((ex, idx) => {
+          const matched = bySlug.get(ex.slug.toLowerCase());
+          if (!matched) return;
+          items.push({
+            id: `${tplId}_item_${idx}`,
+            templateId: tplId,
+            exerciseId: matched.id,
+            orderIndex: idx,
+            supersetGroupId: null,
+            targetSetsCount: ex.targetSetsCount,
+            targetRepsLabel: ex.targetRepsLabel,
+            targetDurationSec: ex.targetDurationSec,
+            restSec: ex.restSec,
+            notes: ex.notes,
+          });
+        });
+        if (items.length > 0) await db.templateExercises.bulkPut(items);
+      }
+    });
+    await reloadLocalData();
+    showToast(`${plan.days.length} ficha(s) criada(s)!`);
   };
 
   const handleDeleteTemplate = async (templateId: string) => {
@@ -496,9 +594,144 @@ export function App() {
   };
 
   const handleDeleteSet = async (setId: string) => {
+    const deleted = await db.sessionSets.get(setId);
+    if (!deleted) return;
     await db.sessionSets.delete(setId);
     setSessionSets((prev) => prev.filter((s) => s.id !== setId));
+    showUndo('Série removida.', async () => {
+      await db.sessionSets.put(deleted);
+      await reloadLocalData();
+    });
   };
+
+  const handleDeleteExerciseFromActive = async (sessionExerciseId: string) => {
+    const ex = await db.sessionExercises.get(sessionExerciseId);
+    if (!ex) return;
+    const exSets = await db.sessionSets.where('sessionExerciseId').equals(sessionExerciseId).toArray();
+    await db.transaction('rw', [db.sessionExercises, db.sessionSets], async () => {
+      await db.sessionSets.where('sessionExerciseId').equals(sessionExerciseId).delete();
+      await db.sessionExercises.delete(sessionExerciseId);
+    });
+    await reloadLocalData();
+    showUndo(`${ex.exerciseNameSnapshot} removido.`, async () => {
+      await db.transaction('rw', [db.sessionExercises, db.sessionSets], async () => {
+        await db.sessionExercises.put(ex);
+        if (exSets.length > 0) await db.sessionSets.bulkPut(exSets);
+      });
+      await reloadLocalData();
+    });
+  };
+
+  const handleSwapExerciseInActive = async (
+    sessionExerciseId: string,
+    nextEx: ExerciseRecord,
+    keepLoads: boolean,
+  ) => {
+    const currentSets = await db.sessionSets.where('sessionExerciseId').equals(sessionExerciseId).toArray();
+    await db.transaction('rw', [db.sessionExercises, db.sessionSets], async () => {
+      await db.sessionExercises.update(sessionExerciseId, {
+        exerciseId: nextEx.id,
+        exerciseNameSnapshot: nextEx.name,
+        trackingTypeSnapshot: nextEx.trackingType,
+        muscleGroupSnapshot: nextEx.primaryMuscle,
+      });
+      if (!keepLoads) {
+        for (const s of currentSets) {
+          await db.sessionSets.update(s.id, {
+            weightKg: null,
+            reps: null,
+            isCompleted: false,
+            completedAtEpochMs: null,
+          });
+        }
+      }
+    });
+    await reloadLocalData();
+    showToast(`Trocado para ${nextEx.name}.`);
+  };
+
+  const handleAddWarmupSets = async (sessionExerciseId: string, workingWeightKg: number) => {
+    const warmups = generateWarmupSets(workingWeightKg, prefs.quickWeightStepKg);
+    const existing = await db.sessionSets.where('sessionExerciseId').equals(sessionExerciseId).toArray();
+    const sorted = existing.sort((a, b) => a.orderIndex - b.orderIndex);
+    await db.transaction('rw', db.sessionSets, async () => {
+      const shifted = sorted.map((st, idx) => ({ ...st, orderIndex: idx + warmups.length }));
+      if (shifted.length > 0) await db.sessionSets.bulkPut(shifted);
+      const newRows: SessionSetRecord[] = warmups.map((w, idx) => ({
+        id: createUuid('st_aq'),
+        sessionExerciseId,
+        orderIndex: idx,
+        setType: 'warmup',
+        weightKg: w.weightKg > 0 ? w.weightKg : null,
+        reps: w.reps,
+        durationSec: null,
+        distanceKm: null,
+        effortType: null,
+        effortValue: null,
+        isCompleted: false,
+        completedAtEpochMs: null,
+      }));
+      await db.sessionSets.bulkPut(newRows);
+    });
+    await reloadLocalData();
+    showToast(`${warmups.length} séries de aquecimento adicionadas.`);
+  };
+
+  const handleToggleSuperset = async (sessionExerciseId: string, prevExerciseId: string | null) => {
+    if (!prevExerciseId) return;
+    const cur = await db.sessionExercises.get(sessionExerciseId);
+    const prev = await db.sessionExercises.get(prevExerciseId);
+    if (!cur || !prev) return;
+    if (cur.supersetGroupId) {
+      await db.sessionExercises.update(sessionExerciseId, { supersetGroupId: null });
+    } else {
+      const groupId = prev.supersetGroupId || createUuid('ss').slice(0, 6);
+      await db.transaction('rw', db.sessionExercises, async () => {
+        await db.sessionExercises.update(prevExerciseId, { supersetGroupId: groupId });
+        await db.sessionExercises.update(sessionExerciseId, { supersetGroupId: groupId });
+      });
+    }
+    await reloadLocalData();
+  };
+
+  const handleUpdateExerciseRest = async (sessionExerciseId: string, restSec: number) => {
+    await db.sessionExercises.update(sessionExerciseId, { restSec });
+    await reloadLocalData();
+  };
+
+  const handleCopyWeightToNext = async (sessionExerciseId: string, setId: string, weightKg: number) => {
+    const sets = (await db.sessionSets.where('sessionExerciseId').equals(sessionExerciseId).toArray()).sort(
+      (a, b) => a.orderIndex - b.orderIndex,
+    );
+    const startIdx = sets.findIndex((s) => s.id === setId);
+    if (startIdx < 0) return;
+    const targets = sets.slice(startIdx + 1).filter((s) => !s.isCompleted);
+    if (targets.length === 0) return;
+    await db.transaction('rw', db.sessionSets, async () => {
+      for (const t of targets) {
+        await db.sessionSets.update(t.id, { weightKg });
+      }
+    });
+    await reloadLocalData();
+    showToast(`Carga ${weightKg} kg copiada para ${targets.length} série(s).`);
+  };
+
+  const hasSourceTemplateChanges = useMemo(() => {
+    if (!activeSession?.templateId) return false;
+    const tplItems = templateExercises
+      .filter((te) => te.templateId === activeSession.templateId)
+      .sort((a, b) => a.orderIndex - b.orderIndex);
+    const curExs = [...activeSessionExs].sort((a, b) => a.orderIndex - b.orderIndex);
+    if (tplItems.length !== curExs.length) return true;
+    for (let i = 0; i < tplItems.length; i++) {
+      if (tplItems[i].exerciseId !== curExs[i].exerciseId) return true;
+      const workingCount = activeSessionSets.filter(
+        (s) => s.sessionExerciseId === curExs[i].id && s.setType !== 'warmup',
+      ).length;
+      if (workingCount !== tplItems[i].targetSetsCount) return true;
+    }
+    return false;
+  }, [activeSession?.templateId, templateExercises, activeSessionExs, activeSessionSets]);
 
   const handleDiscardActive = async () => {
     if (!activeSession) return;
@@ -568,6 +801,34 @@ export function App() {
       checkinLocalPhotoPath,
       updatedAtEpochMs: finishedAt,
     });
+    if (payload.updateSourceTemplate && activeSession.templateId) {
+      const tplId = activeSession.templateId;
+      const ordered = [...activeSessionExs].sort((a, b) => a.orderIndex - b.orderIndex);
+      const updatedItems: TemplateExerciseRecord[] = ordered
+        .filter((se) => Boolean(se.exerciseId))
+        .map((se, idx) => {
+          const validSets = activeSessionSets.filter(
+            (s) => s.sessionExerciseId === se.id && s.setType !== 'warmup',
+          ).length;
+          return {
+            id: `${tplId}_item_${idx}_${se.id.slice(-4)}`,
+            templateId: tplId,
+            exerciseId: se.exerciseId!,
+            orderIndex: idx,
+            supersetGroupId: se.supersetGroupId,
+            targetSetsCount: Math.max(1, validSets || 1),
+            targetRepsLabel: '8-12',
+            targetDurationSec: null,
+            restSec: se.restSec,
+            notes: se.notes,
+          };
+        });
+      await db.transaction('rw', [db.templates, db.templateExercises], async () => {
+        await db.templateExercises.where('templateId').equals(tplId).delete();
+        if (updatedItems.length > 0) await db.templateExercises.bulkPut(updatedItems);
+        await db.templates.update(tplId, { updatedAtEpochMs: finishedAt });
+      });
+    }
     await db.activeTimerState.delete('active');
     setTimer(EMPTY_TIMER);
     setActiveWorkoutExpanded(false);
@@ -688,16 +949,21 @@ export function App() {
               <TreinarTab
                 templates={templates}
                 templateExercises={templateExercises}
+                sessions={sessions}
                 exercises={exercises}
                 defaultRestSec={prefs.defaultRestSec}
+                weeklyGoal={prefs.weeklyWorkoutGoal}
+                accessToken={session.accessToken}
                 hasActiveSession={activeSession !== null}
                 onResumeActive={() => setActiveWorkoutExpanded(true)}
                 onStartFreeWorkout={handleStartFreeWorkout}
                 onStartFromTemplate={handleStartFromTemplate}
                 onSaveTemplate={handleSaveTemplate}
+                onDuplicateTemplate={handleDuplicateTemplate}
                 onDeleteTemplate={handleDeleteTemplate}
                 onReorderTemplates={handleReorderTemplates}
                 onImportPreset={handleImportPreset}
+                onSaveGeneratedPlan={handleSaveGeneratedPlan}
                 onImportCustomExercises={handleImportCustomExercises}
                 onToast={showToast}
               />
@@ -708,6 +974,7 @@ export function App() {
                 exercises={exercises}
                 onSaveNotes={handleSaveExerciseNotes}
                 onCreateCustom={handleCreateCustomExercise}
+                onToggleFavorite={handleToggleFavorite}
               />
             )}
 
@@ -757,21 +1024,34 @@ export function App() {
               session={activeSession}
               sessionExercises={activeSessionExs}
               sessionSets={activeSessionSets}
+              allSessions={sessions}
+              allSessionExercises={sessionExercises}
+              allSessionSets={sessionSets}
               exercises={exercises}
               showRpeDefault={prefs.showRpeColumnDefault}
               restSoundEnabled={prefs.restSoundEnabled}
+              quickWeightStepKg={prefs.quickWeightStepKg}
+              hasSourceTemplateChanges={hasSourceTemplateChanges}
               timer={timer}
               socialClient={socialClient}
               onMinimize={() => setActiveWorkoutExpanded(false)}
               onDiscard={handleDiscardActive}
               onAddExercise={handleAddExerciseToActive}
+              onSwapExercise={handleSwapExerciseInActive}
+              onAddWarmupSets={handleAddWarmupSets}
+              onToggleSuperset={handleToggleSuperset}
+              onUpdateExerciseRest={handleUpdateExerciseRest}
+              onCopyWeightToNext={handleCopyWeightToNext}
               onAddSet={handleAddSetToActive}
               onUpdateSet={handleUpdateSet}
               onDeleteSet={handleDeleteSet}
+              onDeleteExercise={handleDeleteExerciseFromActive}
               onSaveExerciseNotes={handleSaveExerciseNotes}
+              onToggleFavorite={handleToggleFavorite}
               onAdjustTimer={(delta) => void persistTimer(adjustTimerEnd(timer, delta))}
               onSkipTimer={() => void persistTimer(EMPTY_TIMER)}
               onFinish={handleFinishActive}
+              onToast={showToast}
             />
           )}
 
@@ -786,8 +1066,30 @@ export function App() {
             />
           )}
 
-          {toast && (
-            <div className="toast" role="status">
+          {undoBanner && (
+            <div
+              className="toast row-between"
+              role="status"
+              style={{ zIndex: 95, bottom: activeWorkoutExpanded ? 88 : undefined }}
+            >
+              <span>{undoBanner.label}</span>
+              <button
+                type="button"
+                style={{ color: '#A7D96C', fontWeight: 900, minHeight: 32, padding: '0 8px' }}
+                onClick={() => {
+                  const fn = undoBanner.restore;
+                  setUndoBanner(null);
+                  if (undoTimerRef.current) window.clearTimeout(undoTimerRef.current);
+                  void fn();
+                }}
+              >
+                Desfazer
+              </button>
+            </div>
+          )}
+
+          {toast && !undoBanner && (
+            <div className="toast" role="status" style={{ zIndex: 94 }}>
               {toast}
             </div>
           )}

@@ -169,6 +169,7 @@ data class Exercise(
     val isCustom: Boolean = false,
     val isArchived: Boolean = false,
     val updatedAtEpochMs: Long = 0L,
+    val isFavorite: Boolean = false,
 )
 
 data class ExerciseMedia(

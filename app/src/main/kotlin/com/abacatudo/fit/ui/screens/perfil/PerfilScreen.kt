@@ -136,6 +136,8 @@ class PerfilViewModel(
     fun setRestSound(enabled: Boolean) = viewModelScope.launch { preferencesStore.setRestSoundEnabled(enabled) }
     fun setRestVibration(enabled: Boolean) = viewModelScope.launch { preferencesStore.setRestVibrationEnabled(enabled) }
     fun setShowRpeDefault(show: Boolean) = viewModelScope.launch { preferencesStore.setShowRpeColumnDefault(show) }
+    fun setKeepScreenOnDuringWorkout(enabled: Boolean) = viewModelScope.launch { preferencesStore.setKeepScreenOnDuringWorkout(enabled) }
+    fun setQuickWeightStepKg(stepKg: Double) = viewModelScope.launch { preferencesStore.setQuickWeightStepKg(stepKg) }
     fun setWeeklyWorkoutGoal(days: Int) = viewModelScope.launch { preferencesStore.setWeeklyWorkoutGoal(days) }
 
     fun reauthenticate(password: String) {
@@ -456,6 +458,26 @@ fun PerfilScreen(
                         ToggleRow("Vibração ao finalizar descanso", state.preferences.restVibrationEnabled, viewModel::setRestVibration)
                         HorizontalDivider(color = extras.cardBorderColor)
                         ToggleRow("Exibir coluna RPE/RIR por padrão", state.preferences.showRpeColumnDefault, viewModel::setShowRpeDefault)
+                        HorizontalDivider(color = extras.cardBorderColor)
+                        ToggleRow("Manter tela acesa durante o treino", state.preferences.keepScreenOnDuringWorkout, viewModel::setKeepScreenOnDuringWorkout)
+                        HorizontalDivider(color = extras.cardBorderColor)
+                        Text(
+                            text = "Passo rápido de carga",
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            listOf(1.0 to "1 kg", 2.0 to "2 kg", 2.5 to "2,5 kg", 5.0 to "5 kg").forEach { (step, label) ->
+                                FilterChip(
+                                    selected = kotlin.math.abs(state.preferences.quickWeightStepKg - step) < 0.05,
+                                    onClick = { viewModel.setQuickWeightStepKg(step) },
+                                    shape = RoundedCornerShape(999.dp),
+                                    label = { Text(label) },
+                                )
+                            }
+                        }
                         HorizontalDivider(color = extras.cardBorderColor)
                         Text(
                             text = "Meta semanal (dias)",

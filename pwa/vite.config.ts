@@ -1,10 +1,14 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
+import { cloudflare } from '@cloudflare/vite-plugin';
 import { VitePWA } from 'vite-plugin-pwa';
+
+const isVitest = Boolean(process.env.VITEST);
 
 export default defineConfig({
   plugins: [
     react(),
+    ...(!isVitest ? [cloudflare({ viteEnvironment: { name: 'worker' } })] : []),
     VitePWA({
       registerType: 'autoUpdate',
       injectRegister: 'auto',
@@ -66,6 +70,6 @@ export default defineConfig({
   test: {
     globals: true,
     environment: 'node',
-    include: ['src/**/*.test.ts', 'scripts/**/*.test.ts'],
+    include: ['src/**/*.test.ts', 'scripts/**/*.test.ts', 'worker/**/*.test.ts'],
   },
 });

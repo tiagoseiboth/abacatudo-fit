@@ -38,6 +38,8 @@ data class FitPreferences(
     val restSoundEnabled: Boolean = true,
     val restVibrationEnabled: Boolean = true,
     val showRpeColumnDefault: Boolean = false,
+    val keepScreenOnDuringWorkout: Boolean = true,
+    val quickWeightStepKg: Double = 2.5,
     val includeVideosInCloudBackup: Boolean = true,
     val autoBackupWifiEnabled: Boolean = true,
     val backupWorkoutsEnabled: Boolean = true,
@@ -75,6 +77,8 @@ interface FitPreferencesStore {
     suspend fun setRestSoundEnabled(enabled: Boolean)
     suspend fun setRestVibrationEnabled(enabled: Boolean)
     suspend fun setShowRpeColumnDefault(show: Boolean)
+    suspend fun setKeepScreenOnDuringWorkout(enabled: Boolean)
+    suspend fun setQuickWeightStepKg(stepKg: Double)
     suspend fun setIncludeVideosInCloudBackup(include: Boolean)
     suspend fun setAutoBackupWifiEnabled(enabled: Boolean)
     suspend fun setBackupWorkoutsEnabled(enabled: Boolean)
@@ -105,6 +109,8 @@ interface FitPreferencesStore {
         backupCheckinsEnabled: Boolean = true,
         backupBodyEvolutionEnabled: Boolean = true,
         weeklyWorkoutGoal: Int = 4,
+        keepScreenOnDuringWorkout: Boolean = true,
+        quickWeightStepKg: Double = 2.5,
     )
     suspend fun saveSession(session: StoredSupabaseSession)
     suspend fun clearSession()
@@ -121,6 +127,8 @@ class FitSettingsDataStore(private val context: Context) : FitPreferencesStore {
         val REST_SOUND = booleanPreferencesKey("rest_sound")
         val REST_VIBRATION = booleanPreferencesKey("rest_vibration")
         val SHOW_RPE_DEFAULT = booleanPreferencesKey("show_rpe_default")
+        val KEEP_SCREEN_ON = booleanPreferencesKey("keep_screen_on_workout")
+        val QUICK_WEIGHT_STEP_X10 = intPreferencesKey("quick_weight_step_x10")
         val INCLUDE_VIDEOS_BACKUP = booleanPreferencesKey("include_videos_cloud_backup")
         val AUTO_BACKUP_WIFI = booleanPreferencesKey("auto_backup_wifi")
         val BACKUP_WORKOUTS = booleanPreferencesKey("backup_workouts")
@@ -201,6 +209,21 @@ class FitSettingsDataStore(private val context: Context) : FitPreferencesStore {
 
     override suspend fun setShowRpeColumnDefault(show: Boolean) {
         context.fitDataStore.edit { it[Keys.SHOW_RPE_DEFAULT] = show }
+    }
+
+    override suspend fun setKeepScreenOnDuringWorkout(enabled: Boolean) {
+        context.fitDataStore.edit {
+            it[Keys.KEEP_SCREEN_ON] = enabled
+            it[Keys.LOCAL_DATA_REVISION] = (it[Keys.LOCAL_DATA_REVISION] ?: 0L) + 1L
+        }
+    }
+
+    override suspend fun setQuickWeightStepKg(stepKg: Double) {
+        val safeX10 = (stepKg.coerceIn(0.5, 10.0) * 10.0).toInt()
+        context.fitDataStore.edit {
+            it[Keys.QUICK_WEIGHT_STEP_X10] = safeX10
+            it[Keys.LOCAL_DATA_REVISION] = (it[Keys.LOCAL_DATA_REVISION] ?: 0L) + 1L
+        }
     }
 
     override suspend fun setIncludeVideosInCloudBackup(include: Boolean) {
@@ -301,6 +324,8 @@ class FitSettingsDataStore(private val context: Context) : FitPreferencesStore {
         backupCheckinsEnabled: Boolean,
         backupBodyEvolutionEnabled: Boolean,
         weeklyWorkoutGoal: Int,
+        keepScreenOnDuringWorkout: Boolean,
+        quickWeightStepKg: Double,
     ) {
         context.fitDataStore.edit {
             it[Keys.DEFAULT_REST_SEC] = defaultRestSec.coerceIn(10, 600)
@@ -315,6 +340,8 @@ class FitSettingsDataStore(private val context: Context) : FitPreferencesStore {
             it[Keys.BACKUP_CHECKINS] = backupCheckinsEnabled
             it[Keys.BACKUP_BODY_EVOLUTION] = backupBodyEvolutionEnabled
             it[Keys.WEEKLY_WORKOUT_GOAL] = weeklyWorkoutGoal.coerceIn(1, 7)
+            it[Keys.KEEP_SCREEN_ON] = keepScreenOnDuringWorkout
+            it[Keys.QUICK_WEIGHT_STEP_X10] = (quickWeightStepKg.coerceIn(0.5, 10.0) * 10.0).toInt()
             it[Keys.LOCAL_DATA_REVISION] = (it[Keys.LOCAL_DATA_REVISION] ?: 0L) + 1L
         }
     }
@@ -366,6 +393,8 @@ class FitSettingsDataStore(private val context: Context) : FitPreferencesStore {
         restSoundEnabled = prefs[Keys.REST_SOUND] ?: true,
         restVibrationEnabled = prefs[Keys.REST_VIBRATION] ?: true,
         showRpeColumnDefault = prefs[Keys.SHOW_RPE_DEFAULT] ?: false,
+        keepScreenOnDuringWorkout = prefs[Keys.KEEP_SCREEN_ON] ?: true,
+        quickWeightStepKg = ((prefs[Keys.QUICK_WEIGHT_STEP_X10] ?: 25).coerceIn(5, 100)) / 10.0,
         includeVideosInCloudBackup = prefs[Keys.INCLUDE_VIDEOS_BACKUP] ?: true,
         autoBackupWifiEnabled = true,
         backupWorkoutsEnabled = prefs[Keys.BACKUP_WORKOUTS] ?: true,

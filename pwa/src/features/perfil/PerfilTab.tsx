@@ -190,6 +190,33 @@ export function PerfilTab({
               onClick={() => void onUpdatePrefs({ showRpeColumnDefault: !prefs.showRpeColumnDefault })}
             />
           </div>
+
+          <div className="switch-row">
+            <span className="small" style={{ fontWeight: 600 }}>Manter tela acesa durante o treino</span>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={prefs.keepScreenOnDuringWorkout}
+              className={`switch-toggle${prefs.keepScreenOnDuringWorkout ? ' on' : ''}`}
+              onClick={() => void onUpdatePrefs({ keepScreenOnDuringWorkout: !prefs.keepScreenOnDuringWorkout })}
+            />
+          </div>
+        </div>
+
+        <div className="field">
+          <label>Passo rápido de carga (+/-)</label>
+          <div className="row-wrap">
+            {[1, 2, 2.5, 5].map((step) => (
+              <button
+                key={step}
+                type="button"
+                className={`chip${Math.abs(prefs.quickWeightStepKg - step) < 0.01 ? ' active' : ''}`}
+                onClick={() => void onUpdatePrefs({ quickWeightStepKg: step })}
+              >
+                {String(step).replace('.', ',')} kg
+              </button>
+            ))}
+          </div>
         </div>
 
         <div className="alert-box row" style={{ alignItems: 'flex-start' }}>
@@ -219,7 +246,7 @@ export function PerfilTab({
       <div className="card row-between">
         <div>
           <div style={{ fontWeight: 800 }}>Abacatudo Fit PWA</div>
-          <div className="tiny muted">Versão 1.8.0 (paridade Android build 12)</div>
+          <div className="tiny muted">Versão 1.9.0 (paridade Android build 13)</div>
         </div>
         <span className="badge badge-primary">iOS Web</span>
       </div>

@@ -28,6 +28,7 @@ describe('seedCatalogIfNeeded', () => {
         externalVideoUrl: null,
         notes: 'Nota custom',
         isCustom: true,
+        isFavorite: true,
         isArchived: false,
         updatedAtEpochMs: 123,
       });

@@ -1,4 +1,4 @@
-import { Box, ChevronRight, Plus, Search } from 'lucide-react';
+import { Box, ChevronRight, Plus, Search, Star } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { normalizeSearchText } from '../../domain/calculators';
 import {
@@ -14,16 +14,19 @@ interface ExerciciosTabProps {
   exercises: ExerciseRecord[];
   onSaveNotes: (exerciseId: string, notes: string) => Promise<void>;
   onCreateCustom: (exercise: ExerciseRecord) => Promise<void>;
+  onToggleFavorite: (exerciseId: string) => Promise<void>;
 }
 
-export function ExerciciosTab({ exercises, onSaveNotes, onCreateCustom }: ExerciciosTabProps) {
+export function ExerciciosTab({ exercises, onSaveNotes, onCreateCustom, onToggleFavorite }: ExerciciosTabProps) {
   const [query, setQuery] = useState('');
   const [selectedMuscle, setSelectedMuscle] = useState<MuscleGroup | 'all'>('all');
+  const [onlyFavorites, setOnlyFavorites] = useState(false);
   const [selectedEquipment, setSelectedEquipment] = useState<string>('all');
   const [activeExerciseId, setActiveExerciseId] = useState<string | null>(null);
   const [showCreate, setShowCreate] = useState(false);
 
   const visibleExercises = useMemo(() => exercises.filter((e) => !e.isArchived), [exercises]);
+  const favoritesCount = useMemo(() => visibleExercises.filter((e) => e.isFavorite).length, [visibleExercises]);
 
   const equipmentList = useMemo(() => {
     const set = new Set<string>();
@@ -37,6 +40,7 @@ export function ExerciciosTab({ exercises, onSaveNotes, onCreateCustom }: Exerci
     const norm = normalizeSearchText(query);
     return visibleExercises
       .filter((ex) => {
+        if (onlyFavorites && !ex.isFavorite) return false;
         if (selectedMuscle !== 'all' && ex.primaryMuscle !== selectedMuscle) return false;
         if (selectedEquipment !== 'all' && ex.equipment !== selectedEquipment) return false;
         if (!norm) return true;
@@ -46,8 +50,11 @@ export function ExerciciosTab({ exercises, onSaveNotes, onCreateCustom }: Exerci
           normalizeSearchText(MUSCLE_GROUP_LABELS[ex.primaryMuscle]).includes(norm)
         );
       })
-      .sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
-  }, [visibleExercises, query, selectedMuscle, selectedEquipment]);
+      .sort((a, b) => {
+        if (a.isFavorite !== b.isFavorite) return a.isFavorite ? -1 : 1;
+        return a.name.localeCompare(b.name, 'pt-BR');
+      });
+  }, [visibleExercises, query, onlyFavorites, selectedMuscle, selectedEquipment]);
 
   const activeExercise = useMemo(
     () => (activeExerciseId ? exercises.find((e) => e.id === activeExerciseId) ?? null : null),
@@ -86,8 +93,18 @@ export function ExerciciosTab({ exercises, onSaveNotes, onCreateCustom }: Exerci
       <div className="chip-strip" role="tablist" aria-label="Filtrar por grupo muscular">
         <button
           type="button"
-          className={`chip${selectedMuscle === 'all' ? ' active' : ''}`}
-          onClick={() => setSelectedMuscle('all')}
+          className={`chip${onlyFavorites ? ' active' : ''}`}
+          onClick={() => setOnlyFavorites((v) => !v)}
+        >
+          <Star size={14} fill={onlyFavorites ? 'currentColor' : 'none'} /> Favoritos ({favoritesCount})
+        </button>
+        <button
+          type="button"
+          className={`chip${selectedMuscle === 'all' && !onlyFavorites ? ' active' : ''}`}
+          onClick={() => {
+            setSelectedMuscle('all');
+            setOnlyFavorites(false);
+          }}
         >
           Todos ({visibleExercises.length})
         </button>
@@ -121,14 +138,13 @@ export function ExerciciosTab({ exercises, onSaveNotes, onCreateCustom }: Exerci
 
       <div className="stack-sm">
         {filtered.map((ex) => (
-          <button
-            key={ex.id}
-            type="button"
-            className="card row-between"
-            style={{ textAlign: 'left', width: '100%' }}
-            onClick={() => setActiveExerciseId(ex.id)}
-          >
-            <div className="row" style={{ minWidth: 0, flex: 1 }}>
+          <div key={ex.id} className="card row-between" style={{ padding: '10px 10px 10px 12px' }}>
+            <button
+              type="button"
+              className="row"
+              style={{ textAlign: 'left', flex: 1, minWidth: 0 }}
+              onClick={() => setActiveExerciseId(ex.id)}
+            >
               <div
                 style={{
                   width: 40,
@@ -153,9 +169,23 @@ export function ExerciciosTab({ exercises, onSaveNotes, onCreateCustom }: Exerci
                   {ex.isCustom ? ' · Custom' : ''}
                 </div>
               </div>
+            </button>
+            <div className="row" style={{ gap: 0 }}>
+              <button
+                type="button"
+                className="icon-btn"
+                aria-label={ex.isFavorite ? `Desfavoritar ${ex.name}` : `Favoritar ${ex.name}`}
+                onClick={() => void onToggleFavorite(ex.id)}
+              >
+                <Star
+                  size={18}
+                  fill={ex.isFavorite ? 'var(--dropset)' : 'none'}
+                  color={ex.isFavorite ? 'var(--dropset)' : 'var(--text-secondary)'}
+                />
+              </button>
+              <ChevronRight size={18} color="var(--text-secondary)" style={{ flexShrink: 0 }} />
             </div>
-            <ChevronRight size={18} color="var(--text-secondary)" style={{ flexShrink: 0 }} />
-          </button>
+          </div>
         ))}
         {filtered.length === 0 && (
           <div className="empty-state">
@@ -169,6 +199,7 @@ export function ExerciciosTab({ exercises, onSaveNotes, onCreateCustom }: Exerci
           exercise={activeExercise}
           onClose={() => setActiveExerciseId(null)}
           onSaveNotes={onSaveNotes}
+          onToggleFavorite={onToggleFavorite}
         />
       )}
 

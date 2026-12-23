@@ -104,7 +104,7 @@ if (-not (Test-Path $keystorePath)) {
 }
 
 $strayPy = Get-ChildItem -Path $repoRoot -Recurse -File -Filter "*.py" -ErrorAction SilentlyContinue |
-    Where-Object { $_.FullName -notmatch '\\(\.gradle|\.kotlin|build|app\\build)\\' }
+    Where-Object { $_.FullName -notmatch '\\(\.gradle|\.kotlin|build|app\\build|node_modules|\.cloudflare)\\' }
 if ($strayPy) {
     $names = ($strayPy | Select-Object -ExpandProperty FullName) -join ", "
     throw "Arquivos .py encontrados no workspace (remova antes de publicar): $names"

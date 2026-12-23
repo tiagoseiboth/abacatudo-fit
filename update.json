@@ -1,17 +1,17 @@
 {
-  "versionCode": 12,
-  "versionName": "1.8.0",
-  "tag": "v1.8.0",
-  "publishedAt": "2026-12-21T04:25:25Z",
-  "apkUrl": "https://github.com/tiagoseiboth/abacatudo-fit/releases/download/v1.8.0/abacatudo-fit-v1.8.0.apk",
-  "apkSizeBytes": 18351500,
-  "apkSha256": "eb37b072ca70b4c60e3cb52f363f6788440b77b9578d21cb4201ed7ed1cfc980",
-  "releaseUrl": "https://github.com/tiagoseiboth/abacatudo-fit/releases/tag/v1.8.0",
+  "versionCode": 13,
+  "versionName": "1.9.0",
+  "tag": "v1.9.0",
+  "publishedAt": "2026-12-23T05:18:30Z",
+  "apkUrl": "https://github.com/tiagoseiboth/abacatudo-fit/releases/download/v1.9.0/abacatudo-fit-v1.9.0.apk",
+  "apkSizeBytes": 18433424,
+  "apkSha256": "6981bc22c012e0f3b3d88554d805fcd40ff80c937ae4bc322bc7a5e939339cf6",
+  "releaseUrl": "https://github.com/tiagoseiboth/abacatudo-fit/releases/tag/v1.9.0",
   "changelog": [
-    "Revisão humana R2 (v1.7.0): 25 exercícios refinados (equipamentos dedicados, alinhamento biomecânico, destaque unilateral em 019, pegada fechada em 060/063/084, front rack simétrico em 061, arco dorsal em 104, arco semicircular em 113 e sincronização de legendas no HUD)",
-    "Revisão humana R3 (v1.8.0) — Crucifixo reto (007): halteres mantidos horizontais e paralelos ao eixo longitudinal do banco (Z) durante todo o ciclo",
-    "Revisão humana R3 (v1.8.0) — Crucifixo inverso (035): cabos horizontais paralelos à coluna, duas guias verdes simétricas em leque e destaque vermelho simétrico em deltoides posteriores, romboides e trapézio médio",
-    "Revisão humana R3 (v1.8.0) — Panturrilha no leg press (084): placa elevada para liberar calcanhares, contato dos antepés calibrado pelos vértices da malha (zero penetração em 0%) e guia reta paralela aos trilhos a 45°",
-    "Auditoria cinemática e WebGL aprovada: 121/121 exercícios (44/44 variantes distintas, 0 erros de console)"
+    "QoL no treino ativo: troca rápida de exercício, gerador de aquecimento, +/- carga, PR ao vivo, descanso rápido, Desfazer e tela sempre acesa",
+    "Gestão inteligente de fichas: resumo semanal com streak e próximo treino sugerido, duplicar ficha e atualizar ficha ao concluir treino",
+    "Catálogo e evolução: favoritar exercícios, volume semanal por grupo muscular e evolução de carga/1RM por exercício",
+    "Gerador inteligente de fichas (motor offline determinístico + endpoint pronto para IA Gemini na Cloudflare)",
+    "Paridade completa na PWA iOS (anilhas, última carga, progressão, cronômetro de isometria e +Bi-set)"
   ]
 }

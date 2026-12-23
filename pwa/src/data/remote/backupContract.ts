@@ -60,6 +60,8 @@ export interface BackupPreferencesDto {
   restSoundEnabled: boolean;
   restVibrationEnabled: boolean;
   showRpeColumnDefault: boolean;
+  keepScreenOnDuringWorkout?: boolean;
+  quickWeightStepKg?: number;
   includeVideosInCloudBackup: boolean;
   autoBackupWifiEnabled: boolean;
   backupWorkoutsEnabled: boolean;
@@ -84,6 +86,7 @@ export interface BackupExerciseDto {
   externalVideoUrl: string | null;
   notes: string;
   isCustom: number;
+  isFavorite?: number;
   isArchived: number;
   updatedAtEpochMs: number;
 }
@@ -258,6 +261,8 @@ export function toBackupPayloadDto(snapshot: BackupLocalSnapshot): BackupDataPay
       restSoundEnabled: p.restSoundEnabled,
       restVibrationEnabled: p.restVibrationEnabled,
       showRpeColumnDefault: p.showRpeColumnDefault,
+      keepScreenOnDuringWorkout: p.keepScreenOnDuringWorkout,
+      quickWeightStepKg: p.quickWeightStepKg,
       includeVideosInCloudBackup: p.includeVideosInCloudBackup,
       autoBackupWifiEnabled: true,
       backupWorkoutsEnabled: true,
@@ -281,6 +286,7 @@ export function toBackupPayloadDto(snapshot: BackupLocalSnapshot): BackupDataPay
       externalVideoUrl: ex.externalVideoUrl,
       notes: ex.notes,
       isCustom: ex.isCustom ? 1 : 0,
+      isFavorite: ex.isFavorite ? 1 : 0,
       isArchived: ex.isArchived ? 1 : 0,
       updatedAtEpochMs: ex.updatedAtEpochMs,
     })),
@@ -317,6 +323,11 @@ export function fromBackupPayloadDto(
       restSoundEnabled: dto.preferences.restSoundEnabled ?? true,
       restVibrationEnabled: dto.preferences.restVibrationEnabled ?? true,
       showRpeColumnDefault: dto.preferences.showRpeColumnDefault ?? false,
+      keepScreenOnDuringWorkout: dto.preferences.keepScreenOnDuringWorkout ?? true,
+      quickWeightStepKg:
+        typeof dto.preferences.quickWeightStepKg === 'number' && dto.preferences.quickWeightStepKg > 0
+          ? dto.preferences.quickWeightStepKg
+          : 2.5,
       includeVideosInCloudBackup: dto.preferences.includeVideosInCloudBackup ?? true,
       autoBackupWifiEnabled: true,
       backupWorkoutsEnabled: true,
@@ -342,6 +353,7 @@ export function fromBackupPayloadDto(
       externalVideoUrl: ex.externalVideoUrl ?? null,
       notes: ex.notes ?? '',
       isCustom: ex.isCustom === 1,
+      isFavorite: ex.isFavorite === 1,
       isArchived: ex.isArchived === 1,
       updatedAtEpochMs: ex.updatedAtEpochMs ?? 0,
     })),

@@ -121,6 +121,7 @@ export interface ExerciseRecord {
   externalVideoUrl: string | null;
   notes: string;
   isCustom: boolean;
+  isFavorite: boolean;
   isArchived: boolean;
   updatedAtEpochMs: number;
 }
@@ -261,6 +262,8 @@ export interface AppPreferencesRecord {
   restSoundEnabled: boolean;
   restVibrationEnabled: boolean;
   showRpeColumnDefault: boolean;
+  keepScreenOnDuringWorkout: boolean;
+  quickWeightStepKg: number;
   includeVideosInCloudBackup: boolean;
   autoBackupWifiEnabled: boolean;
   backupWorkoutsEnabled: boolean;
@@ -297,6 +300,8 @@ export const DEFAULT_PREFERENCES: AppPreferencesRecord = {
   restSoundEnabled: true,
   restVibrationEnabled: true,
   showRpeColumnDefault: false,
+  keepScreenOnDuringWorkout: true,
+  quickWeightStepKg: 2.5,
   includeVideosInCloudBackup: true,
   autoBackupWifiEnabled: true,
   backupWorkoutsEnabled: true,

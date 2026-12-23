@@ -94,6 +94,8 @@ import com.abacatudo.fit.data.repository.BodyRepository
 import com.abacatudo.fit.data.repository.SocialCheckinRepository
 import com.abacatudo.fit.data.repository.WorkoutRepository
 import com.abacatudo.fit.domain.calc.ConsistencySummary
+import com.abacatudo.fit.domain.calc.MuscleWeeklyVolume
+import com.abacatudo.fit.domain.calc.QolCalculators
 import com.abacatudo.fit.domain.calc.WorkoutCalculators
 import com.abacatudo.fit.domain.model.BodyMeasurement
 import com.abacatudo.fit.domain.model.BodyPoseTag
@@ -112,6 +114,7 @@ import com.abacatudo.fit.ui.components.LocalPhotoImage
 import com.abacatudo.fit.ui.components.SimpleLineTrendChart
 import com.abacatudo.fit.ui.components.createCameraTempUri
 import com.abacatudo.fit.ui.components.formatDecimalPtBr
+import com.abacatudo.fit.ui.components.formatEpochDateBr
 import com.abacatudo.fit.ui.components.formatEpochDateTimeBr
 import com.abacatudo.fit.ui.components.formatIsoDateBr
 import com.abacatudo.fit.ui.theme.LocalAbacatudoFitColors
@@ -130,6 +133,7 @@ import java.util.UUID
 data class EvolucaoUiState(
     val finishedSessions: List<WorkoutSession> = emptyList(),
     val prs: List<ExercisePrSummary> = emptyList(),
+    val weeklyMuscleVolume: List<MuscleWeeklyVolume> = emptyList(),
     val measurements: List<BodyMeasurement> = emptyList(),
     val progressPhotos: List<ProgressPhoto> = emptyList(),
     val pendingCheckins: List<PendingCheckinUpload> = emptyList(),
@@ -157,6 +161,7 @@ class EvolucaoViewModel(
         EvolucaoUiState(
             finishedSessions = finished,
             prs = prs,
+            weeklyMuscleVolume = QolCalculators.computeWeeklyMuscleVolume(finished),
             measurements = measurements,
             progressPhotos = photos,
             pendingCheckins = pending.filter { it.syncStatus != CheckinSyncStatus.SYNCED },
@@ -252,6 +257,7 @@ fun EvolucaoScreen(
     var deleteSessionTarget by remember { mutableStateOf<WorkoutSession?>(null) }
     var calendarMonth by remember { mutableStateOf(YearMonth.now()) }
     var showGoalDialog by remember { mutableStateOf(false) }
+    var selectedPrForChart by remember { mutableStateOf<ExercisePrSummary?>(null) }
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -387,6 +393,52 @@ fun EvolucaoScreen(
                         }
                     }
 
+                    if (state.weeklyMuscleVolume.isNotEmpty()) {
+                        item(key = "weekly_muscle_volume") {
+                            val maxSets = state.weeklyMuscleVolume.maxOf { it.completedWorkingSets }.coerceAtLeast(1)
+                            FitCard {
+                                Column(
+                                    modifier = Modifier.padding(14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    FitSectionHeader(
+                                        icon = Icons.AutoMirrored.Outlined.ShowChart,
+                                        title = "Músculos na semana",
+                                    )
+                                    state.weeklyMuscleVolume.forEach { entry ->
+                                        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                            ) {
+                                                Text(
+                                                    text = entry.muscle.labelPtBr,
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    fontWeight = FontWeight.Medium,
+                                                )
+                                                Text(
+                                                    text = "${entry.completedWorkingSets} série(s)",
+                                                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                                    color = MaterialTheme.colorScheme.primary,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                )
+                                            }
+                                            LinearProgressIndicator(
+                                                progress = { (entry.completedWorkingSets.toFloat() / maxSets.toFloat()).coerceIn(0f, 1f) },
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .height(7.dp)
+                                                    .clip(RoundedCornerShape(999.dp)),
+                                                color = MaterialTheme.colorScheme.primary,
+                                                trackColor = MaterialTheme.colorScheme.surfaceVariant,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
                     if (state.finishedSessions.isEmpty()) {
                         item {
                             FitEmptyStateCard(
@@ -497,7 +549,7 @@ fun EvolucaoScreen(
                         }
                     } else {
                         items(state.prs, key = { it.exerciseId }) { pr ->
-                            FitCard(onClick = { onOpenExerciseDetail(pr.exerciseId) }) {
+                            FitCard(onClick = { selectedPrForChart = pr }) {
                                 Row(
                                     modifier = Modifier.padding(14.dp),
                                     verticalAlignment = Alignment.CenterVertically,
@@ -911,6 +963,62 @@ fun EvolucaoScreen(
                 ) { Text("Excluir") }
             },
             dismissButton = { TextButton(onClick = { deleteSessionTarget = null }) { Text("Cancelar") } },
+        )
+    }
+
+    selectedPrForChart?.let { pr ->
+        val points = remember(state.finishedSessions, pr.exerciseId) {
+            WorkoutCalculators.computeExerciseProgressSeries(state.finishedSessions, pr.exerciseId)
+        }
+        AlertDialog(
+            onDismissRequest = { selectedPrForChart = null },
+            shape = RoundedCornerShape(24.dp),
+            icon = { Icon(Icons.Outlined.EmojiEvents, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
+            title = { Text(pr.exerciseName) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    if (points.isEmpty()) {
+                        Text(
+                            "Ainda não há séries suficientes para exibir o gráfico.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    } else {
+                        val labels = points.map { formatEpochDateBr(it.dateEpochMs) }
+                        val oneRmValues = points.map { it.estimated1RmKg }.filter { it > 0.0 }
+                        if (oneRmValues.isNotEmpty()) {
+                            Text("1RM estimado (Epley)", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                            SimpleLineTrendChart(
+                                values = oneRmValues,
+                                labels = labels,
+                                unitSuffix = " kg",
+                            )
+                        }
+                        val weightValues = points.map { it.maxWeightKg }.filter { it > 0.0 }
+                        if (weightValues.isNotEmpty()) {
+                            Text("Carga máxima", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                            SimpleLineTrendChart(
+                                values = weightValues,
+                                labels = labels,
+                                unitSuffix = " kg",
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val id = pr.exerciseId
+                        selectedPrForChart = null
+                        onOpenExerciseDetail(id)
+                    },
+                    shape = RoundedCornerShape(12.dp),
+                ) { Text("Ver exercício") }
+            },
+            dismissButton = {
+                TextButton(onClick = { selectedPrForChart = null }) { Text("Fechar") }
+            },
         )
     }
 

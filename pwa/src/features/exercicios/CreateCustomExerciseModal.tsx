@@ -53,6 +53,7 @@ export function CreateCustomExerciseModal({ onClose, onCreate }: CreateCustomExe
         externalVideoUrl: null,
         notes: '',
         isCustom: true,
+        isFavorite: false,
         isArchived: false,
         updatedAtEpochMs: Date.now(),
       });

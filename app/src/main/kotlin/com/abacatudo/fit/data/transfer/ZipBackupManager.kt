@@ -103,6 +103,8 @@ class ZipBackupManager(
                 backupCheckinsEnabled = prefs.backupCheckinsEnabled,
                 backupBodyEvolutionEnabled = prefs.backupBodyEvolutionEnabled,
                 weeklyWorkoutGoal = prefs.weeklyWorkoutGoal,
+                keepScreenOnDuringWorkout = prefs.keepScreenOnDuringWorkout,
+                quickWeightStepKg = prefs.quickWeightStepKg,
             ),
             exercises = exercises.map { it.toBackupDto() },
             exerciseMedia = mediaEntities.map { it.toBackupDto() },
@@ -388,6 +390,8 @@ class ZipBackupManager(
             backupCheckinsEnabled = pref.backupCheckinsEnabled,
             backupBodyEvolutionEnabled = pref.backupBodyEvolutionEnabled,
             weeklyWorkoutGoal = pref.weeklyWorkoutGoal,
+            keepScreenOnDuringWorkout = pref.keepScreenOnDuringWorkout,
+            quickWeightStepKg = pref.quickWeightStepKg,
         )
     }
 

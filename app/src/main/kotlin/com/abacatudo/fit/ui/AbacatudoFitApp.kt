@@ -410,6 +410,7 @@ fun AbacatudoFitApp(
                                                 workoutRepository = container.workoutRepository,
                                                 exerciseRepository = container.exerciseRepository,
                                                 preferencesStore = container.settingsDataStore,
+                                                aiWorkoutClient = container.aiWorkoutClient,
                                             )
                                         },
                                     )

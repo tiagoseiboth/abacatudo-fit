@@ -51,6 +51,32 @@ export class AbacatudoFitDb extends Dexie {
       authSession: 'id',
       activeTimerState: 'id',
     });
+    this.version(2)
+      .stores({
+        exercises: 'id, slug, primaryMuscle, isCustom, isFavorite, isArchived',
+        exerciseMedia: 'id, exerciseId',
+        templates: 'id, sortOrder, updatedAtEpochMs',
+        templateExercises: 'id, templateId, exerciseId, orderIndex',
+        sessions: 'id, templateId, startedAtEpochMs, finishedAtEpochMs',
+        sessionExercises: 'id, sessionId, exerciseId, orderIndex',
+        sessionSets: 'id, sessionExerciseId, orderIndex, isCompleted',
+        bodyMeasurements: 'id, measuredDate, updatedAtEpochMs',
+        progressPhotos: 'id, takenDate, poseTag, createdAtEpochMs',
+        pendingCheckins: 'checkinId, sessionId, syncStatus, queuedAtEpochMs',
+        mediaBlobs: 'relativePath, sha256',
+        preferences: 'id',
+        authSession: 'id',
+        activeTimerState: 'id',
+      })
+      .upgrade(async (tx) => {
+        await tx.table('exercises').toCollection().modify((ex: { isFavorite?: boolean }) => {
+          if (typeof ex.isFavorite !== 'boolean') ex.isFavorite = false;
+        });
+        await tx.table('preferences').toCollection().modify((p: { keepScreenOnDuringWorkout?: boolean; quickWeightStepKg?: number }) => {
+          if (typeof p.keepScreenOnDuringWorkout !== 'boolean') p.keepScreenOnDuringWorkout = true;
+          if (typeof p.quickWeightStepKg !== 'number' || p.quickWeightStepKg <= 0) p.quickWeightStepKg = 2.5;
+        });
+      });
   }
 }
 

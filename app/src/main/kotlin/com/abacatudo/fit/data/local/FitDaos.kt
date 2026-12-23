@@ -30,6 +30,9 @@ interface ExerciseDao {
     @Query("UPDATE exercises SET isArchived = :archived, updatedAtEpochMs = :updatedAt WHERE id = :id")
     suspend fun setArchived(id: String, archived: Int, updatedAt: Long)
 
+    @Query("UPDATE exercises SET isFavorite = :isFavorite, updatedAtEpochMs = :updatedAt WHERE id = :id")
+    suspend fun setFavorite(id: String, isFavorite: Int, updatedAt: Long)
+
     @Query("SELECT COUNT(*) FROM template_exercises WHERE exerciseId = :exerciseId")
     suspend fun countTemplateRefs(exerciseId: String): Int
 

@@ -71,6 +71,14 @@ class FakePreferencesStore(
     override suspend fun setAutoBackupWifiEnabled(enabled: Boolean) {
         prefsState.value = prefsState.value.copy(autoBackupWifiEnabled = true)
     }
+    override suspend fun setKeepScreenOnDuringWorkout(enabled: Boolean) {
+        prefsState.value = prefsState.value.copy(keepScreenOnDuringWorkout = enabled)
+        bumpLocalDataRevision()
+    }
+    override suspend fun setQuickWeightStepKg(stepKg: Double) {
+        prefsState.value = prefsState.value.copy(quickWeightStepKg = stepKg.coerceIn(0.5, 10.0))
+        bumpLocalDataRevision()
+    }
     override suspend fun setLocalZipBackupEnabled(enabled: Boolean) {
         prefsState.value = prefsState.value.copy(localZipBackupEnabled = enabled)
     }
@@ -139,6 +147,8 @@ class FakePreferencesStore(
         backupCheckinsEnabled: Boolean,
         backupBodyEvolutionEnabled: Boolean,
         weeklyWorkoutGoal: Int,
+        keepScreenOnDuringWorkout: Boolean,
+        quickWeightStepKg: Double,
     ) {
         prefsState.value = prefsState.value.copy(
             defaultRestSec = defaultRestSec,
@@ -153,6 +163,8 @@ class FakePreferencesStore(
             backupCheckinsEnabled = backupCheckinsEnabled,
             backupBodyEvolutionEnabled = backupBodyEvolutionEnabled,
             weeklyWorkoutGoal = weeklyWorkoutGoal.coerceIn(1, 7),
+            keepScreenOnDuringWorkout = keepScreenOnDuringWorkout,
+            quickWeightStepKg = quickWeightStepKg.coerceIn(0.5, 10.0),
         )
         bumpLocalDataRevision()
     }
@@ -198,6 +210,9 @@ class FakeExerciseDao : ExerciseDao {
     }
     override suspend fun setArchived(id: String, archived: Int, updatedAt: Long) {
         exercises.value = exercises.value.map { if (it.id == id) it.copy(isArchived = archived, updatedAtEpochMs = updatedAt) else it }
+    }
+    override suspend fun setFavorite(id: String, isFavorite: Int, updatedAt: Long) {
+        exercises.value = exercises.value.map { if (it.id == id) it.copy(isFavorite = isFavorite, updatedAtEpochMs = updatedAt) else it }
     }
     override suspend fun countTemplateRefs(exerciseId: String) = 0
     override suspend fun countSessionRefs(exerciseId: String) = 0

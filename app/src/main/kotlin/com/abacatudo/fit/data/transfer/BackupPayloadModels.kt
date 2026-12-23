@@ -54,6 +54,8 @@ data class BackupPreferencesDto(
     val backupCheckinsEnabled: Boolean = true,
     val backupBodyEvolutionEnabled: Boolean = true,
     val weeklyWorkoutGoal: Int = 4,
+    val keepScreenOnDuringWorkout: Boolean = true,
+    val quickWeightStepKg: Double = 2.5,
 )
 
 @Serializable
@@ -75,6 +77,7 @@ data class BackupExerciseDto(
     val isCustom: Int = 0,
     val isArchived: Int = 0,
     val updatedAtEpochMs: Long = 0L,
+    val isFavorite: Int = 0,
 )
 
 @Serializable
@@ -225,13 +228,13 @@ data class BackupDataPayloadDto(
 internal fun ExerciseEntity.toBackupDto() = BackupExerciseDto(
     id, slug, name, primaryMuscle, secondaryMusclesCsv, equipment, trackingType,
     illustrationKey, viewPairType, instructionsText, commonMistakesText, defaultRestSec,
-    externalVideoUrl, notes, isCustom, isArchived, updatedAtEpochMs,
+    externalVideoUrl, notes, isCustom, isArchived, updatedAtEpochMs, isFavorite,
 )
 
 internal fun BackupExerciseDto.toEntity() = ExerciseEntity(
     id, slug, name, primaryMuscle, secondaryMusclesCsv, equipment, trackingType,
     illustrationKey, viewPairType, instructionsText, commonMistakesText, defaultRestSec,
-    externalVideoUrl, notes, isCustom, isArchived, updatedAtEpochMs,
+    externalVideoUrl, notes, isCustom, isArchived, updatedAtEpochMs, isFavorite,
 )
 
 internal fun ExerciseMediaEntity.toBackupDto() =

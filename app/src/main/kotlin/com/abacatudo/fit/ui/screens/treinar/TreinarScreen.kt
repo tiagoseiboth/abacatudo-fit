@@ -25,10 +25,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.ContentPaste
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.DirectionsRun
@@ -36,6 +38,7 @@ import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.FileOpen
 import androidx.compose.material.icons.outlined.FitnessCenter
+import androidx.compose.material.icons.outlined.LocalFireDepartment
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.SelfImprovement
 import androidx.compose.material.icons.outlined.Share
@@ -78,12 +81,18 @@ import androidx.core.content.FileProvider
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
+import com.abacatudo.fit.data.remote.AiWorkoutClient
 import com.abacatudo.fit.data.repository.ExerciseRepository
 import com.abacatudo.fit.data.repository.WorkoutRepository
 import com.abacatudo.fit.data.transfer.TemplateTransferSerializer
+import com.abacatudo.fit.domain.calc.GeneratedWorkoutPlan
+import com.abacatudo.fit.domain.calc.OfflineWorkoutGenerator
+import com.abacatudo.fit.domain.calc.QolCalculators
 import com.abacatudo.fit.domain.calc.WorkoutCalculators
+import com.abacatudo.fit.domain.calc.WorkoutGeneratorRequest
 import com.abacatudo.fit.domain.catalog.StarterWorkoutTemplates
 import com.abacatudo.fit.domain.model.Exercise
+import com.abacatudo.fit.domain.model.TemplateExerciseItem
 import com.abacatudo.fit.domain.model.WorkoutCategory
 import com.abacatudo.fit.domain.model.WorkoutSession
 import com.abacatudo.fit.domain.model.WorkoutTemplate
@@ -100,9 +109,11 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.io.File
 import java.time.DayOfWeek
+import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.temporal.TemporalAdjusters
+import java.util.UUID
 
 data class TreinarUiState(
     val templates: List<WorkoutTemplate> = emptyList(),
@@ -112,32 +123,47 @@ data class TreinarUiState(
     val workoutsThisWeek: Int = 0,
     val weeklyGoal: Int = 4,
     val setsThisWeek: Int = 0,
+    val streakWeeks: Int = 0,
+    val bestStreakWeeks: Int = 0,
+    val weekDaysDone: List<Boolean> = List(7) { false },
+    val nextSuggestedTemplate: WorkoutTemplate? = null,
+    val isGeneratingPlan: Boolean = false,
+    val generatedPlan: GeneratedWorkoutPlan? = null,
 )
 
 class TreinarViewModel(
     private val workoutRepository: WorkoutRepository,
     private val exerciseRepository: ExerciseRepository,
     private val preferencesStore: FitPreferencesStore? = null,
+    private val aiWorkoutClient: AiWorkoutClient? = null,
 ) : ViewModel() {
 
     private val feedback = MutableStateFlow<String?>(null)
+    private val isGenerating = MutableStateFlow(false)
+    private val generatedPlan = MutableStateFlow<GeneratedWorkoutPlan?>(null)
+
+    private val wizardFlow = combine(isGenerating, generatedPlan) { busy, plan -> busy to plan }
 
     val uiState: StateFlow<TreinarUiState> = combine(
         workoutRepository.templatesFlow,
         exerciseRepository.exercisesFlow,
         workoutRepository.sessionsFlow,
-        feedback,
+        combine(feedback, wizardFlow) { msg, wiz -> msg to wiz },
         preferencesStore?.preferencesFlow ?: flowOf(FitPreferences()),
-    ) { templates, exercises, sessions, msg, prefs ->
-        val weekStartMs = LocalDate.now()
-            .with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
-            .atStartOfDay(ZoneId.systemDefault())
-            .toInstant()
-            .toEpochMilli()
+    ) { templates, exercises, sessions, msgAndWiz, prefs ->
+        val (msg, wiz) = msgAndWiz
+        val (busyGen, genPlan) = wiz
+        val zone = ZoneId.systemDefault()
+        val monday = LocalDate.now().with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+        val weekStartMs = monday.atStartOfDay(zone).toInstant().toEpochMilli()
         val weekFinished = sessions.filter { s ->
             val finishedAt = s.finishedAtEpochMs
             finishedAt != null && finishedAt >= weekStartMs
         }
+        val trainedDates = sessions.mapNotNull { s ->
+            s.finishedAtEpochMs?.let { Instant.ofEpochMilli(it).atZone(zone).toLocalDate() }
+        }.toSet()
+        val weekDaysDone = (0..6).map { offset -> monday.plusDays(offset.toLong()) in trainedDates }
         val consistency = WorkoutCalculators.computeConsistencySummary(
             sessions = sessions,
             month = YearMonth.now(),
@@ -151,6 +177,12 @@ class TreinarViewModel(
             workoutsThisWeek = consistency.workoutsThisWeek,
             weeklyGoal = consistency.weeklyGoal,
             setsThisWeek = weekFinished.sumOf { WorkoutCalculators.computeCompletedSetsCount(it) },
+            streakWeeks = consistency.currentWeekStreak,
+            bestStreakWeeks = consistency.bestWeekStreak,
+            weekDaysDone = weekDaysDone,
+            nextSuggestedTemplate = QolCalculators.computeNextSuggestedTemplate(templates, sessions),
+            isGeneratingPlan = busyGen,
+            generatedPlan = genPlan,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), TreinarUiState())
 
@@ -173,6 +205,75 @@ class TreinarViewModel(
             workoutRepository.deleteTemplate(templateId)
             feedback.value = "Ficha excluída."
         }
+    }
+
+    fun duplicateTemplate(template: WorkoutTemplate) {
+        viewModelScope.launch {
+            val nextSort = (uiState.value.templates.maxOfOrNull { it.sortOrder } ?: 0) + 1
+            workoutRepository.duplicateTemplate(template, nextSort)
+            feedback.value = "Ficha duplicada."
+        }
+    }
+
+    fun generateAiPlan(request: WorkoutGeneratorRequest) {
+        if (isGenerating.value) return
+        viewModelScope.launch {
+            isGenerating.value = true
+            try {
+                val catalog = exerciseRepository.getAllActiveOnce()
+                val token = preferencesStore?.getSession()?.accessToken
+                val plan = aiWorkoutClient?.generatePlan(request, catalog, token)
+                    ?: OfflineWorkoutGenerator.generate(request, catalog)
+                generatedPlan.value = plan
+            } finally {
+                isGenerating.value = false
+            }
+        }
+    }
+
+    fun saveGeneratedPlan(plan: GeneratedWorkoutPlan) {
+        viewModelScope.launch {
+            val catalogBySlug = exerciseRepository.getAllActiveOnce().associateBy { it.slug }
+            val baseOrder = (uiState.value.templates.maxOfOrNull { it.sortOrder } ?: 0) + 1
+            var savedCount = 0
+            plan.days.forEachIndexed { dayIdx, day ->
+                val tplId = "tpl_${UUID.randomUUID()}"
+                val items = day.exercises.mapIndexedNotNull { exIdx, genEx ->
+                    val ex = catalogBySlug[genEx.slug] ?: return@mapIndexedNotNull null
+                    TemplateExerciseItem(
+                        id = "${tplId}_item_$exIdx",
+                        templateId = tplId,
+                        exerciseId = ex.id,
+                        orderIndex = exIdx,
+                        targetSetsCount = genEx.targetSetsCount.coerceIn(1, 20),
+                        targetRepsLabel = genEx.targetRepsLabel.ifBlank { "8-12" },
+                        targetDurationSec = genEx.targetDurationSec,
+                        restSec = genEx.restSec.coerceIn(15, 600),
+                        notes = genEx.notes,
+                    )
+                }
+                if (items.isNotEmpty()) {
+                    workoutRepository.saveTemplate(
+                        WorkoutTemplate(
+                            id = tplId,
+                            name = day.name,
+                            description = day.description,
+                            defaultCategory = WorkoutCategory.fromRaw(day.category),
+                            sortOrder = baseOrder + dayIdx,
+                            updatedAtEpochMs = System.currentTimeMillis(),
+                            exercises = items,
+                        ),
+                    )
+                    savedCount += 1
+                }
+            }
+            generatedPlan.value = null
+            feedback.value = "$savedCount ficha(s) criada(s) (${plan.splitLabel})."
+        }
+    }
+
+    fun clearGeneratedPlan() {
+        generatedPlan.value = null
     }
 
     fun installStarterPreset(preset: StarterWorkoutTemplates.StarterPreset) {
@@ -224,6 +325,7 @@ fun TreinarScreen(
 
     var showImportDialog by remember { mutableStateOf(false) }
     var showStarterPresetsDialog by remember { mutableStateOf(false) }
+    var showAiWizardDialog by remember { mutableStateOf(false) }
     var importText by remember { mutableStateOf("") }
     var shareTarget by remember { mutableStateOf<WorkoutTemplate?>(null) }
     var deleteTarget by remember { mutableStateOf<WorkoutTemplate?>(null) }
@@ -320,6 +422,103 @@ fun TreinarScreen(
                                     label = "Fichas",
                                     modifier = Modifier.weight(1f),
                                 )
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                val dayLabels = listOf("S", "T", "Q", "Q", "S", "S", "D")
+                                Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                    dayLabels.forEachIndexed { idx, label ->
+                                        val done = state.weekDaysDone.getOrNull(idx) == true
+                                        Box(
+                                            modifier = Modifier
+                                                .size(24.dp)
+                                                .clip(CircleShape)
+                                                .background(
+                                                    if (done) MaterialTheme.colorScheme.primary
+                                                    else MaterialTheme.colorScheme.surfaceVariant,
+                                                ),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Text(
+                                                text = label,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = if (done) MaterialTheme.colorScheme.onPrimary
+                                                else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
+                                    }
+                                }
+                                Surface(
+                                    shape = RoundedCornerShape(999.dp),
+                                    color = if (state.streakWeeks > 0) MaterialTheme.colorScheme.primaryContainer
+                                    else MaterialTheme.colorScheme.surfaceVariant,
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.LocalFireDepartment,
+                                            contentDescription = null,
+                                            tint = if (state.streakWeeks > 0) MaterialTheme.colorScheme.primary
+                                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(14.dp),
+                                        )
+                                        Text(
+                                            text = "${state.streakWeeks} sem.",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (state.streakWeeks > 0) MaterialTheme.colorScheme.onPrimaryContainer
+                                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (state.activeSession == null) {
+                state.nextSuggestedTemplate?.let { suggested ->
+                    item {
+                        FitCard(containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Próximo sugerido",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.primary,
+                                    )
+                                    Text(
+                                        text = suggested.name,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                Button(
+                                    onClick = { viewModel.startFromTemplate(suggested, onOpenActiveSession) },
+                                    shape = RoundedCornerShape(12.dp),
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                ) {
+                                    Icon(Icons.Outlined.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("Iniciar agora")
+                                }
                             }
                         }
                     }
@@ -436,6 +635,18 @@ fun TreinarScreen(
                             Text("Modelos A/B/C", maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
+
+                    FilledTonalButton(
+                        onClick = { showAiWizardDialog = true },
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(42.dp),
+                    ) {
+                        Icon(Icons.Outlined.AutoAwesome, contentDescription = null, modifier = Modifier.size(17.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Gerar ficha inteligente")
+                    }
                 }
             }
 
@@ -509,26 +720,32 @@ fun TreinarScreen(
                                 }
                                 Row {
                                     IconButton(
-                                        onClick = { shareTarget = tpl },
-                                        modifier = Modifier.size(36.dp),
+                                        onClick = { viewModel.duplicateTemplate(tpl) },
+                                        modifier = Modifier.size(34.dp),
                                     ) {
-                                        Icon(Icons.Outlined.Share, contentDescription = "Compartilhar ficha", modifier = Modifier.size(19.dp))
+                                        Icon(Icons.Outlined.ContentCopy, contentDescription = "Duplicar ficha", modifier = Modifier.size(18.dp))
+                                    }
+                                    IconButton(
+                                        onClick = { shareTarget = tpl },
+                                        modifier = Modifier.size(34.dp),
+                                    ) {
+                                        Icon(Icons.Outlined.Share, contentDescription = "Compartilhar ficha", modifier = Modifier.size(18.dp))
                                     }
                                     IconButton(
                                         onClick = { onEditTemplate(tpl.id) },
-                                        modifier = Modifier.size(36.dp),
+                                        modifier = Modifier.size(34.dp),
                                     ) {
-                                        Icon(Icons.Outlined.Edit, contentDescription = "Editar ficha", modifier = Modifier.size(19.dp))
+                                        Icon(Icons.Outlined.Edit, contentDescription = "Editar ficha", modifier = Modifier.size(18.dp))
                                     }
                                     IconButton(
                                         onClick = { deleteTarget = tpl },
-                                        modifier = Modifier.size(36.dp),
+                                        modifier = Modifier.size(34.dp),
                                     ) {
                                         Icon(
                                             Icons.Outlined.DeleteOutline,
                                             contentDescription = "Excluir",
                                             tint = MaterialTheme.colorScheme.error,
-                                            modifier = Modifier.size(19.dp),
+                                            modifier = Modifier.size(18.dp),
                                         )
                                     }
                                 }
@@ -638,6 +855,23 @@ fun TreinarScreen(
                 ) { Text("Importar") }
             },
             dismissButton = { TextButton(onClick = { showImportDialog = false }) { Text("Cancelar") } },
+        )
+    }
+
+    if (showAiWizardDialog) {
+        AiWorkoutWizardDialog(
+            isGenerating = state.isGeneratingPlan,
+            generatedPlan = state.generatedPlan,
+            onDismiss = {
+                viewModel.clearGeneratedPlan()
+                showAiWizardDialog = false
+            },
+            onGenerate = viewModel::generateAiPlan,
+            onSavePlan = { plan ->
+                viewModel.saveGeneratedPlan(plan)
+                showAiWizardDialog = false
+            },
+            onResetPlan = viewModel::clearGeneratedPlan,
         )
     }
 

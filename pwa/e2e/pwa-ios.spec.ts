@@ -163,14 +163,24 @@ test('fluxo completo PWA iOS (390×844): Auth, 5 abas, 3D viewer, treino+timer, 
   page.on('console', (msg) => {
     if (msg.type() === 'error') {
       const text = msg.text();
-      // Ignora apenas erros de WebSocket realtime mockado
-      if (!text.includes('realtime/v1/websocket') && !text.includes('WebSocket')) {
+      const locUrl = msg.location()?.url ?? '';
+      // Ignora apenas erros de WebSocket realtime mockado e o 503 intencional da rota de IA
+      const isExpectedAiFallback =
+        locUrl.includes('/api/ai/generate-workout') && text.includes('503');
+      if (!text.includes('realtime/v1/websocket') && !text.includes('WebSocket') && !isExpectedAiFallback) {
         errors.push(`console.error: ${text}`);
       }
     }
   });
 
   await mockSupabase(page);
+  await page.route('**/api/ai/generate-workout', async (route) =>
+    route.fulfill({
+      status: 503,
+      contentType: 'application/json',
+      body: JSON.stringify({ error: 'AI_NOT_CONFIGURED', fallback: 'offline' }),
+    }),
+  );
   await page.goto('/');
 
   // 1) Auth obrigatória bloqueia o acesso inicial
@@ -196,18 +206,34 @@ test('fluxo completo PWA iOS (390×844): Auth, 5 abas, 3D viewer, treino+timer, 
   await checkNoHorizontalOverflow();
 
   await page.getByPlaceholder(/Buscar nos 121 exercícios/i).fill('Supino reto com barra');
-  await page.getByRole('button', { name: /Supino reto com barra/i }).click();
+  await page.getByRole('button', { name: 'Favoritar Supino reto com barra' }).click();
+  await page.getByRole('button', { name: /Favoritos \(1\)/i }).click();
+  await expect(page.getByRole('button', { name: /^Supino reto com barra/i })).toBeVisible();
+  await page.getByRole('button', { name: /Todos \(/i }).click();
+  await page.getByRole('button', { name: /^Supino reto com barra/i }).click();
   const iframe = page.locator('iframe[src="/viewer3d/index.html"]');
   await expect(iframe).toBeVisible();
   await expect(page.getByText('Carregando modelo 3D...')).toBeHidden({ timeout: 15_000 });
   await page.getByRole('button', { name: 'Fechar' }).click();
   await expect(iframe).toHaveCount(0);
 
-  // 3) Aba Treinar: importar ficha pronta + round-trip .abafit-treino.json + iniciar treino ativo + série + timer + offline
+  // 3) Aba Treinar: resumo semanal, duplicar ficha, wizard inteligente offline fallback, importar ficha + QoL no treino ativo
   await page.getByRole('navigation', { name: 'Navegação principal' }).getByRole('button', { name: 'Treinar' }).click();
+  await expect(page.getByText(/Meta semanal:/i)).toBeVisible();
   await page.getByRole('button', { name: 'Fichas prontas' }).click();
   await page.getByRole('button', { name: 'Usar' }).first().click();
-  await expect(page.getByText('Treino A — Peito, Ombros e Tríceps', { exact: true })).toBeVisible();
+  await expect(page.getByText('Treino A — Peito, Ombros e Tríceps', { exact: true }).first()).toBeVisible();
+
+  // Duplicar ficha
+  await page.getByRole('button', { name: 'Duplicar ficha' }).first().click();
+  await expect(page.getByText(/\(cópia\)/i).first()).toBeVisible();
+
+  // Gerar ficha inteligente (API mockada com 503 -> fallback offline)
+  await page.getByRole('button', { name: 'Gerar ficha inteligente' }).click();
+  await page.getByRole('button', { name: 'Gerar divisão recomendada' }).click();
+  await expect(page.getByText(/modo offline inteligente/i)).toBeVisible();
+  await page.getByRole('button', { name: /Salvar 3 ficha\(s\)/i }).click();
+  await expect(page.getByRole('dialog', { name: 'Gerar ficha inteligente' })).toHaveCount(0);
 
   // Importar ficha via .abafit-treino.json
   const importJsonPayload = JSON.stringify({
@@ -239,6 +265,25 @@ test('fluxo completo PWA iOS (390×844): Auth, 5 abas, 3D viewer, treino+timer, 
   await page.getByRole('button', { name: 'Iniciar' }).first().click();
   await expect(page.getByRole('button', { name: 'Concluir' })).toBeVisible();
 
+  // QoL no treino ativo: +/- carga, Calculadora de anilhas, Trocar exercício
+  const weightInput1 = page.getByLabel('Carga kg série 1').first();
+  const repsInput1 = page.getByLabel('Repetições série 1').first();
+  await weightInput1.fill('60');
+  await repsInput1.fill('10');
+  await page.getByRole('button', { name: /Aumentar 2[,.]5 kg/i }).first().click();
+  await expect(weightInput1).toHaveValue('62.5');
+
+  await page.getByRole('button', { name: /Anilhas/i }).first().click();
+  await expect(page.getByRole('dialog', { name: 'Calculadora de anilhas' })).toBeVisible();
+  await page.getByRole('dialog', { name: 'Calculadora de anilhas' }).getByRole('button', { name: 'Fechar' }).click();
+
+  await page.getByRole('button', { name: 'Trocar' }).first().click();
+  const swapDialog = page.getByRole('dialog', { name: 'Trocar exercício' });
+  await expect(swapDialog).toBeVisible();
+  await swapDialog.getByRole('switch').click();
+  await swapDialog.locator('button.card').first().click();
+  await expect(swapDialog).toHaveCount(0);
+
   // Transição offline -> continua operando sem deslogar
   await context.setOffline(true);
   await page.evaluate(() => window.dispatchEvent(new Event('offline')));
@@ -248,16 +293,27 @@ test('fluxo completo PWA iOS (390×844): Auth, 5 abas, 3D viewer, treino+timer, 
   await page.getByRole('button', { name: 'Pular' }).click();
   await expect(page.getByRole('timer')).toHaveCount(0);
 
+  // + Aquecimento e Remover última + banner Desfazer
+  await page.getByRole('button', { name: '+ Aquecimento' }).first().click();
+  await page.getByRole('button', { name: 'Remover última' }).first().click();
+  await expect(page.getByRole('button', { name: 'Desfazer' })).toBeVisible();
+
   await context.setOffline(false);
   await page.evaluate(() => window.dispatchEvent(new Event('online')));
   await page.getByRole('button', { name: 'Concluir' }).click();
   await page.getByRole('button', { name: 'Finalizar e salvar' }).click();
   await expect(page.getByRole('heading', { name: 'Treinar' })).toBeVisible();
 
-  // 4) Aba Evolução: fotos full-screen e comparação lado a lado
+  // 4) Aba Evolução: músculos na semana, PR -> modal de evolução, fotos full-screen e comparação lado a lado
   await page.getByRole('navigation', { name: 'Navegação principal' }).getByRole('button', { name: 'Evolução' }).click();
   await checkNoHorizontalOverflow();
-  await expect(page.getByText('Treino A — Peito, Ombros e Tríceps', { exact: true })).toBeVisible();
+  await expect(page.getByText('Treino A — Peito, Ombros e Tríceps', { exact: true }).first()).toBeVisible();
+  await expect(page.getByText('Músculos na semana (últimos 7 dias)')).toBeVisible();
+  await expect(page.getByText(/Melhor série:/i).first()).toBeVisible();
+  await page.getByText(/Melhor série:/i).first().click();
+  const prDialog = page.getByRole('dialog');
+  await expect(prDialog).toBeVisible();
+  await prDialog.getByRole('button', { name: 'Fechar' }).click();
 
   await page.getByRole('tab', { name: 'Fotos' }).click();
   const fileBuf = Buffer.from(TINY_PNG_BASE64, 'base64');
@@ -286,9 +342,13 @@ test('fluxo completo PWA iOS (390×844): Auth, 5 abas, 3D viewer, treino+timer, 
   await expect(page.getByText('Time Abacatudo').first()).toBeVisible();
   await expect(page.getByText(/Frango com arroz/i)).toBeVisible();
 
-  // 6) Aba Perfil + Backup em nuvem permanente
+  // 6) Aba Perfil + preferências QoL + Backup em nuvem permanente
   await page.getByRole('navigation', { name: 'Navegação principal' }).getByRole('button', { name: 'Perfil' }).click();
   await checkNoHorizontalOverflow();
+  await expect(page.getByText('Manter tela acesa durante o treino')).toBeVisible();
+  await expect(page.getByText('Passo rápido de carga (+/-)')).toBeVisible();
+  await expect(page.getByRole('button', { name: '2,5 kg', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: '5 kg', exact: true })).toBeVisible();
   await page.getByRole('button', { name: /Backup em nuvem/i }).click();
   await expect(page.getByText('Sempre ativo')).toBeVisible();
 

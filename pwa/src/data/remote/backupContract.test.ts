@@ -31,6 +31,7 @@ describe('backupContract (paridade Android BackupPayloadModels.kt)', () => {
           externalVideoUrl: null,
           notes: 'Banco no 3',
           isCustom: true,
+          isFavorite: true,
           isArchived: false,
           updatedAtEpochMs: 1000,
         },
@@ -62,6 +63,7 @@ describe('backupContract (paridade Android BackupPayloadModels.kt)', () => {
     });
 
     expect(payload.exercises[0].isCustom).toBe(1);
+    expect(payload.exercises[0].isFavorite).toBe(1);
     expect(payload.exercises[0].isArchived).toBe(0);
     expect(payload.exercises[0].secondaryMusclesCsv).toBe('forearms');
     expect(payload.sessionSets[0].isCompleted).toBe(1);
@@ -69,8 +71,57 @@ describe('backupContract (paridade Android BackupPayloadModels.kt)', () => {
     const validated = validateBackupDataPayload(JSON.parse(JSON.stringify(payload)));
     const restored = fromBackupPayloadDto(validated, DEFAULT_PREFERENCES);
     expect(restored.exercises[0].isCustom).toBe(true);
+    expect(restored.exercises[0].isFavorite).toBe(true);
     expect(restored.exercises[0].secondaryMuscles).toEqual(['forearms']);
     expect(restored.sessionSets[0].isCompleted).toBe(true);
+  });
+
+  it('lê backup legado v1.8.0 sem campos QoL aplicando defaults seguros', () => {
+    const legacyJson = {
+      schemaVersion: 1,
+      preferences: {
+        themeMode: 'dark',
+        defaultRestSec: 75,
+        autoStartRestTimer: true,
+        restSoundEnabled: true,
+        restVibrationEnabled: true,
+        showRpeColumnDefault: false,
+        includeVideosInCloudBackup: true,
+        autoBackupWifiEnabled: true,
+        backupWorkoutsEnabled: true,
+        backupCheckinsEnabled: true,
+        backupBodyEvolutionEnabled: true,
+        weeklyWorkoutGoal: 5,
+      },
+      exercises: [
+        {
+          id: 'seed_supino_reto_barra',
+          slug: 'supino_reto_barra',
+          name: 'Supino reto com barra',
+          primaryMuscle: 'chest',
+          secondaryMusclesCsv: 'triceps,shoulders',
+          equipment: 'Barra e banco reto',
+          trackingType: 'weight_reps',
+          illustrationKey: 'bench_press_flat',
+          viewPairType: 'lateral_top',
+          instructionsText: 'Desça até o peito.',
+          commonMistakesText: '',
+          defaultRestSec: 120,
+          externalVideoUrl: null,
+          notes: 'Antiga nota',
+          isCustom: 0,
+          isArchived: 0,
+          updatedAtEpochMs: 100,
+        },
+      ],
+    };
+    const validated = validateBackupDataPayload(legacyJson);
+    const restored = fromBackupPayloadDto(validated, DEFAULT_PREFERENCES);
+    expect(restored.exercises[0].isFavorite).toBe(false);
+    expect(restored.exercises[0].notes).toBe('Antiga nota');
+    expect(restored.preferences.keepScreenOnDuringWorkout).toBe(true);
+    expect(restored.preferences.quickWeightStepKg).toBe(2.5);
+    expect(restored.preferences.weeklyWorkoutGoal).toBe(5);
   });
 
   it('deduplica mídias por relativePath + sha256', () => {

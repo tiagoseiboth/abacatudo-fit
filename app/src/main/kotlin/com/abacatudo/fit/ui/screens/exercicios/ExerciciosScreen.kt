@@ -20,6 +20,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Star
+import androidx.compose.material.icons.outlined.StarOutline
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -79,6 +81,7 @@ data class ExerciciosUiState(
     val sessions: List<WorkoutSession> = emptyList(),
     val query: String = "",
     val selectedMuscle: MuscleGroup? = null,
+    val favoritesOnly: Boolean = false,
 )
 
 class ExerciciosViewModel(
@@ -88,22 +91,25 @@ class ExerciciosViewModel(
 
     private val queryFlow = MutableStateFlow("")
     private val muscleFilterFlow = MutableStateFlow<MuscleGroup?>(null)
+    private val favoritesOnlyFlow = MutableStateFlow(false)
 
     val uiState: StateFlow<ExerciciosUiState> = combine(
         exerciseRepository.exercisesFlow,
         exerciseRepository.mediaFlow,
         workoutRepository.sessionsFlow,
         queryFlow,
-        muscleFilterFlow,
-    ) { exercises, media, sessions, q, muscle ->
+        combine(muscleFilterFlow, favoritesOnlyFlow) { m, f -> m to f },
+    ) { exercises, media, sessions, q, muscleAndFav ->
+        val (muscle, favOnly) = muscleAndFav
         val norm = WorkoutCalculators.normalizeSearchText(q)
         val filtered = exercises.filter { ex ->
+            val matchFav = !favOnly || ex.isFavorite
             val matchMuscle = muscle == null || ex.primaryMuscle == muscle
             val matchQuery = norm.isBlank() ||
                 WorkoutCalculators.normalizeSearchText(ex.name).contains(norm) ||
                 WorkoutCalculators.normalizeSearchText(ex.equipment).contains(norm)
-            matchMuscle && matchQuery
-        }
+            matchFav && matchMuscle && matchQuery
+        }.sortedWith(compareByDescending<Exercise> { it.isFavorite }.thenBy { it.name.lowercase() })
         ExerciciosUiState(
             exercises = filtered,
             mediaByExercise = media.groupBy { it.exerciseId },
@@ -111,6 +117,7 @@ class ExerciciosViewModel(
             sessions = sessions,
             query = q,
             selectedMuscle = muscle,
+            favoritesOnly = favOnly,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), ExerciciosUiState())
 
@@ -120,6 +127,16 @@ class ExerciciosViewModel(
 
     fun selectMuscle(group: MuscleGroup?) {
         muscleFilterFlow.value = if (muscleFilterFlow.value == group) null else group
+    }
+
+    fun toggleFavoritesOnly() {
+        favoritesOnlyFlow.value = !favoritesOnlyFlow.value
+    }
+
+    fun toggleFavorite(exercise: Exercise) {
+        viewModelScope.launch {
+            exerciseRepository.setExerciseFavorite(exercise.id, !exercise.isFavorite)
+        }
     }
 
     fun createCustomExercise(
@@ -226,8 +243,26 @@ fun ExerciciosScreen(
             LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 item {
                     FilterChip(
-                        selected = state.selectedMuscle == null,
-                        onClick = { viewModel.selectMuscle(null) },
+                        selected = state.favoritesOnly,
+                        onClick = viewModel::toggleFavoritesOnly,
+                        shape = RoundedCornerShape(999.dp),
+                        leadingIcon = {
+                            Icon(
+                                imageVector = if (state.favoritesOnly) Icons.Outlined.Star else Icons.Outlined.StarOutline,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        },
+                        label = { Text("Favoritos") },
+                    )
+                }
+                item {
+                    FilterChip(
+                        selected = state.selectedMuscle == null && !state.favoritesOnly,
+                        onClick = {
+                            viewModel.selectMuscle(null)
+                            if (state.favoritesOnly) viewModel.toggleFavoritesOnly()
+                        },
                         shape = RoundedCornerShape(999.dp),
                         label = { Text("Todos") },
                     )
@@ -249,7 +284,7 @@ fun ExerciciosScreen(
             ) {
                 if (state.exercises.isEmpty()) {
                     item {
-                        val hasFilter = state.query.isNotBlank() || state.selectedMuscle != null
+                        val hasFilter = state.query.isNotBlank() || state.selectedMuscle != null || state.favoritesOnly
                         FitEmptyStateCard(
                             icon = Icons.Outlined.Search,
                             title = "Nenhum exercício encontrado",
@@ -263,6 +298,7 @@ fun ExerciciosScreen(
                                 {
                                     viewModel.setQuery("")
                                     if (state.selectedMuscle != null) viewModel.selectMuscle(null)
+                                    if (state.favoritesOnly) viewModel.toggleFavoritesOnly()
                                 }
                             } else {
                                 null
@@ -323,6 +359,17 @@ fun ExerciciosScreen(
                                             text = "Custom",
                                             containerColor = extras.pitAccentColor.copy(alpha = 0.16f),
                                             contentColor = extras.pitAccentColor,
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = { viewModel.toggleFavorite(ex) },
+                                        modifier = Modifier.size(32.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = if (ex.isFavorite) Icons.Outlined.Star else Icons.Outlined.StarOutline,
+                                            contentDescription = if (ex.isFavorite) "Remover dos favoritos" else "Favoritar",
+                                            tint = if (ex.isFavorite) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(19.dp),
                                         )
                                     }
                                     Icon(

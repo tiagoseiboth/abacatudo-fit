@@ -1,4 +1,4 @@
-import { Calendar, ChevronDown, ChevronUp, Trash2, Trophy } from 'lucide-react';
+import { Calendar, ChevronDown, ChevronRight, ChevronUp, Trash2, Trophy } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import {
   computePersonalRecords,
@@ -11,6 +11,9 @@ import {
   WORKOUT_CATEGORY_LABELS,
   type WorkoutSessionRecord,
 } from '../../domain/models';
+import { computeExerciseProgressSeries, computeWeeklyMuscleVolume } from '../../domain/qolCalculators';
+import { MUSCLE_GROUP_LABELS } from '../../domain/models';
+import { ExerciseProgressModal } from './ExerciseProgressModal';
 
 interface SessionHistoryViewProps {
   sessions: WorkoutSessionRecord[];
@@ -26,6 +29,7 @@ export function SessionHistoryView({
   onDeleteSession,
 }: SessionHistoryViewProps) {
   const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [selectedPr, setSelectedPr] = useState<{ key: string; name: string } | null>(null);
 
   const finishedSessions = useMemo(
     () =>
@@ -61,9 +65,50 @@ export function SessionHistoryView({
     () => computePersonalRecords(sessionExercises, sessionSets).slice(0, 12),
     [sessionExercises, sessionSets],
   );
+  const weeklyMuscles = useMemo(
+    () => computeWeeklyMuscleVolume(sessions, sessionExercises, sessionSets),
+    [sessions, sessionExercises, sessionSets],
+  );
+  const maxMuscleSets = Math.max(1, ...weeklyMuscles.map((m) => m.completedWorkingSets));
+  const selectedPrPoints = useMemo(
+    () =>
+      selectedPr
+        ? computeExerciseProgressSeries(sessions, sessionExercises, sessionSets, selectedPr.key)
+        : [],
+    [selectedPr, sessions, sessionExercises, sessionSets],
+  );
 
   return (
     <div className="stack-md">
+      <div className="card stack-sm">
+        <h3 className="section-title">Músculos na semana (últimos 7 dias)</h3>
+        {weeklyMuscles.length === 0 ? (
+          <p className="small muted" style={{ margin: 0 }}>
+            Conclua treinos para acompanhar as séries válidas por grupo muscular.
+          </p>
+        ) : (
+          <div className="stack-sm">
+            {weeklyMuscles.map((item) => (
+              <div key={item.muscle} className="stack-sm" style={{ gap: 3 }}>
+                <div className="row-between tiny">
+                  <span style={{ fontWeight: 700 }}>{MUSCLE_GROUP_LABELS[item.muscle]}</span>
+                  <span className="muted">{item.completedWorkingSets} série(s)</span>
+                </div>
+                <div style={{ height: 8, borderRadius: 999, background: 'var(--surface-highest)', overflow: 'hidden' }}>
+                  <div
+                    style={{
+                      height: '100%',
+                      width: `${Math.round((item.completedWorkingSets / maxMuscleSets) * 100)}%`,
+                      background: 'var(--primary)',
+                    }}
+                  />
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
       <div className="card stack-sm">
         <div className="row">
           <Trophy size={18} color="var(--dropset)" />
@@ -76,10 +121,12 @@ export function SessionHistoryView({
         ) : (
           <div className="stack-sm">
             {prs.map((pr) => (
-              <div
+              <button
                 key={pr.exerciseKey}
+                type="button"
                 className="row-between"
-                style={{ padding: '6px 0', borderBottom: '1px solid var(--border)' }}
+                style={{ width: '100%', textAlign: 'left', padding: '8px 0', borderBottom: '1px solid var(--border)' }}
+                onClick={() => setSelectedPr({ key: pr.exerciseKey, name: pr.exerciseName })}
               >
                 <div style={{ minWidth: 0, flex: 1 }}>
                   <div style={{ fontWeight: 700, fontSize: 14, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
@@ -89,8 +136,11 @@ export function SessionHistoryView({
                     Melhor série: {pr.bestWeightKg} kg × {pr.bestReps} reps
                   </div>
                 </div>
-                <span className="badge badge-primary">{pr.estimated1RmKg} kg</span>
-              </div>
+                <div className="row" style={{ gap: 4 }}>
+                  <span className="badge badge-primary">{pr.estimated1RmKg} kg</span>
+                  <ChevronRight size={16} color="var(--text-secondary)" />
+                </div>
+              </button>
             ))}
           </div>
         )}
@@ -175,6 +225,14 @@ export function SessionHistoryView({
             );
           })}
         </div>
+      )}
+
+      {selectedPr && (
+        <ExerciseProgressModal
+          exerciseName={selectedPr.name}
+          points={selectedPrPoints}
+          onClose={() => setSelectedPr(null)}
+        />
       )}
     </div>
   );

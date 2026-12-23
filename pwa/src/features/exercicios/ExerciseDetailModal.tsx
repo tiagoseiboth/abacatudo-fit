@@ -1,4 +1,4 @@
-import { Save, X } from 'lucide-react';
+import { Save, Star, X } from 'lucide-react';
 import { useState } from 'react';
 import {
   type ExerciseRecord,
@@ -11,9 +11,10 @@ interface ExerciseDetailModalProps {
   exercise: ExerciseRecord;
   onClose: () => void;
   onSaveNotes: (exerciseId: string, notes: string) => Promise<void>;
+  onToggleFavorite?: (exerciseId: string) => Promise<void>;
 }
 
-export function ExerciseDetailModal({ exercise, onClose, onSaveNotes }: ExerciseDetailModalProps) {
+export function ExerciseDetailModal({ exercise, onClose, onSaveNotes, onToggleFavorite }: ExerciseDetailModalProps) {
   const [notes, setNotes] = useState(exercise.notes);
   const [saving, setSaving] = useState(false);
 
@@ -30,7 +31,21 @@ export function ExerciseDetailModal({ exercise, onClose, onSaveNotes }: Exercise
     <div className="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="ex-detail-title">
       <div className="modal-sheet modal-fullscreen">
         <div className="modal-header">
-          <h2 id="ex-detail-title">{exercise.name}</h2>
+          <h2 id="ex-detail-title" style={{ flex: 1, minWidth: 0 }}>{exercise.name}</h2>
+          {onToggleFavorite && (
+            <button
+              type="button"
+              className="icon-btn"
+              onClick={() => void onToggleFavorite(exercise.id)}
+              aria-label={exercise.isFavorite ? 'Remover dos favoritos' : 'Favoritar exercício'}
+            >
+              <Star
+                size={20}
+                fill={exercise.isFavorite ? 'var(--dropset)' : 'none'}
+                color={exercise.isFavorite ? 'var(--dropset)' : 'var(--text-secondary)'}
+              />
+            </button>
+          )}
           <button type="button" className="icon-btn" onClick={onClose} aria-label="Fechar">
             <X size={22} />
           </button>

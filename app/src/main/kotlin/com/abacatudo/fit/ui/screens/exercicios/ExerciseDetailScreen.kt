@@ -34,6 +34,8 @@ import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.PermMedia
 import androidx.compose.material.icons.outlined.PlayCircleOutline
+import androidx.compose.material.icons.outlined.Star
+import androidx.compose.material.icons.outlined.StarOutline
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -146,6 +148,19 @@ fun ExerciseDetailScreen(
                     }
                 },
                 actions = {
+                    if (exercise != null) {
+                        IconButton(onClick = {
+                            scope.launch {
+                                exerciseRepository.setExerciseFavorite(exercise.id, !exercise.isFavorite)
+                            }
+                        }) {
+                            Icon(
+                                imageVector = if (exercise.isFavorite) Icons.Outlined.Star else Icons.Outlined.StarOutline,
+                                contentDescription = if (exercise.isFavorite) "Remover dos favoritos" else "Favoritar",
+                                tint = if (exercise.isFavorite) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
                     if (exercise?.isCustom == true) {
                         IconButton(onClick = {
                             scope.launch {

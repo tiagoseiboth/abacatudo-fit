@@ -37,9 +37,13 @@ import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Calculate
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.EmojiEvents
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.KeyboardArrowDown
+import androidx.compose.material.icons.outlined.LocalFireDepartment
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Stop
+import androidx.compose.material.icons.outlined.SwapHoriz
 import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -54,12 +58,17 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -72,6 +81,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
@@ -88,6 +98,8 @@ import com.abacatudo.fit.domain.model.TrackingType
 import com.abacatudo.fit.ui.components.FitCard
 import com.abacatudo.fit.ui.components.FitPillBadge
 import com.abacatudo.fit.ui.components.PlateCalculatorDialog
+import com.abacatudo.fit.ui.components.SwapExerciseDialog
+import com.abacatudo.fit.ui.components.formatDecimalPtBr
 import com.abacatudo.fit.ui.illustration.ExerciseQuick3DModal
 import com.abacatudo.fit.ui.screens.treinar.ExercisePickerDialog
 import com.abacatudo.fit.ui.theme.LocalAbacatudoFitColors
@@ -116,10 +128,44 @@ fun ActiveWorkoutScreen(
     var showDiscardDialog by remember { mutableStateOf(false) }
     var editNotesExercise by remember { mutableStateOf<SessionExercise?>(null) }
     var quick3DExercise by remember { mutableStateOf<Exercise?>(null) }
+    var swapTarget by remember { mutableStateOf<Pair<SessionExercise, Exercise>?>(null) }
+    val snackbarHostState = remember { SnackbarHostState() }
+    val view = LocalView.current
+
+    DisposableEffect(view, state.preferences.keepScreenOnDuringWorkout) {
+        val prev = view.keepScreenOn
+        view.keepScreenOn = state.preferences.keepScreenOnDuringWorkout
+        onDispose {
+            view.keepScreenOn = prev
+        }
+    }
+
+    LaunchedEffect(state.pendingUndo) {
+        val undo = state.pendingUndo ?: return@LaunchedEffect
+        val result = snackbarHostState.showSnackbar(
+            message = undo.message,
+            actionLabel = "Desfazer",
+            duration = SnackbarDuration.Short,
+        )
+        if (result == SnackbarResult.ActionPerformed) {
+            viewModel.performUndo(undo)
+        } else {
+            viewModel.clearPendingUndo()
+        }
+    }
+
+    LaunchedEffect(state.feedbackMessage) {
+        val msg = state.feedbackMessage ?: return@LaunchedEffect
+        if (state.pendingUndo == null) {
+            snackbarHostState.showSnackbar(message = msg, duration = SnackbarDuration.Short)
+        }
+        viewModel.clearFeedback()
+    }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         contentWindowInsets = WindowInsets.safeDrawing,
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -276,6 +322,17 @@ fun ActiveWorkoutScreen(
                             color = MaterialTheme.colorScheme.primary,
                             trackColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.65f),
                         )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            listOf(30, 60, 90, 120, 180).forEach { presetSec ->
+                                val label = if (presetSec >= 60 && presetSec % 60 == 0) "${presetSec / 60}m" else "${presetSec}s"
+                                TimerAdjustChip(label) {
+                                    viewModel.startTimer(presetSec, state.timerState.exerciseName)
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -437,16 +494,24 @@ fun ActiveWorkoutScreen(
                                     }
                                     Row {
                                         ex.exerciseId?.let { eid ->
+                                            val found = state.allExercises.firstOrNull { it.id == eid }
+                                            if (found != null) {
+                                                IconButton(
+                                                    onClick = { swapTarget = ex to found },
+                                                    modifier = Modifier.size(32.dp),
+                                                ) {
+                                                    Icon(Icons.Outlined.SwapHoriz, contentDescription = "Trocar exercício", modifier = Modifier.size(18.dp))
+                                                }
+                                            }
                                             IconButton(
                                                 onClick = {
-                                                    val found = state.allExercises.firstOrNull { it.id == eid }
                                                     if (found != null) {
                                                         quick3DExercise = found
                                                     } else {
                                                         onOpenExerciseDetail(eid)
                                                     }
                                                 },
-                                                modifier = Modifier.size(34.dp),
+                                                modifier = Modifier.size(32.dp),
                                             ) {
                                                 Icon(Icons.Outlined.Info, contentDescription = "Ver execução", modifier = Modifier.size(18.dp))
                                             }
@@ -458,7 +523,7 @@ fun ActiveWorkoutScreen(
                                                         ?: ex.sets.lastOrNull()?.weightKg
                                                     plateCalcTarget = ex to seedW
                                                 },
-                                                modifier = Modifier.size(34.dp),
+                                                modifier = Modifier.size(32.dp),
                                             ) {
                                                 Icon(Icons.Outlined.Calculate, contentDescription = "Calculadora de anilhas", modifier = Modifier.size(18.dp))
                                             }
@@ -468,13 +533,13 @@ fun ActiveWorkoutScreen(
                                                 onRequestNotificationPermissionIfNeeded()
                                                 viewModel.startTimer(ex.restSec, ex.exerciseNameSnapshot)
                                             },
-                                            modifier = Modifier.size(34.dp),
+                                            modifier = Modifier.size(32.dp),
                                         ) {
                                             Icon(Icons.Outlined.Timer, contentDescription = "Iniciar descanso", modifier = Modifier.size(18.dp))
                                         }
                                         IconButton(
                                             onClick = { viewModel.removeExercise(ex.id) },
-                                            modifier = Modifier.size(34.dp),
+                                            modifier = Modifier.size(32.dp),
                                         ) {
                                             Icon(
                                                 Icons.Outlined.DeleteOutline,
@@ -569,6 +634,10 @@ fun ActiveWorkoutScreen(
                                         set = set,
                                         trackingType = ex.trackingTypeSnapshot,
                                         showRpe = showRpeFields,
+                                        quickWeightStepKg = state.preferences.quickWeightStepKg,
+                                        livePrLabel = state.livePrLabelsBySetId[set.id],
+                                        canCopyDown = set.weightKg != null && ex.sets.any { it.orderIndex > set.orderIndex && !it.isCompleted },
+                                        onCopyWeightDown = { viewModel.copyWeightToNextSets(ex, set) },
                                         onCycleType = { viewModel.cycleSetType(set) },
                                         onUpdateSet = { updated -> viewModel.updateSet(updated) },
                                         onToggleComplete = {
@@ -579,16 +648,33 @@ fun ActiveWorkoutScreen(
                                     )
                                 }
 
-                                FilledTonalButton(
-                                    onClick = { viewModel.addSet(ex) },
-                                    shape = RoundedCornerShape(11.dp),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(38.dp),
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
-                                    Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    Spacer(Modifier.width(4.dp))
-                                    Text("Adicionar série")
+                                    if (ex.trackingTypeSnapshot == TrackingType.WEIGHT_REPS) {
+                                        OutlinedButton(
+                                            onClick = { viewModel.addWarmupSets(ex) },
+                                            shape = RoundedCornerShape(11.dp),
+                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                                            modifier = Modifier.height(38.dp),
+                                        ) {
+                                            Icon(Icons.Outlined.LocalFireDepartment, contentDescription = null, modifier = Modifier.size(15.dp))
+                                            Spacer(Modifier.width(4.dp))
+                                            Text("+ Aquecimento", maxLines = 1)
+                                        }
+                                    }
+                                    FilledTonalButton(
+                                        onClick = { viewModel.addSet(ex) },
+                                        shape = RoundedCornerShape(11.dp),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(38.dp),
+                                    ) {
+                                        Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("Adicionar série", maxLines = 1)
+                                    }
                                 }
                             }
                         }
@@ -772,6 +858,18 @@ fun ActiveWorkoutScreen(
                 ) { Text("Descartar") }
             },
             dismissButton = { TextButton(onClick = { showDiscardDialog = false }) { Text("Cancelar") } },
+        )
+    }
+
+    swapTarget?.let { (sessionEx, currentCatalogEx) ->
+        SwapExerciseDialog(
+            currentExercise = currentCatalogEx,
+            allExercises = state.allExercises,
+            onDismiss = { swapTarget = null },
+            onSelect = { replacement ->
+                viewModel.swapExercise(sessionEx, replacement)
+                swapTarget = null
+            },
         )
     }
 
@@ -962,6 +1060,10 @@ private fun ActiveSetRow(
     set: SessionSet,
     trackingType: TrackingType,
     showRpe: Boolean,
+    quickWeightStepKg: Double,
+    livePrLabel: String?,
+    canCopyDown: Boolean,
+    onCopyWeightDown: () -> Unit,
     onCycleType: () -> Unit,
     onUpdateSet: (SessionSet) -> Unit,
     onToggleComplete: () -> Unit,
@@ -1184,6 +1286,81 @@ private fun ActiveSetRow(
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(16.dp),
                 )
+            }
+        }
+
+        if (livePrLabel != null) {
+            Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = MaterialTheme.colorScheme.tertiaryContainer,
+                modifier = Modifier.padding(start = 40.dp),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.EmojiEvents,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                        modifier = Modifier.size(13.dp),
+                    )
+                    Text(
+                        text = "PR! $livePrLabel",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onTertiaryContainer,
+                    )
+                }
+            }
+        }
+
+        if (trackingType == TrackingType.WEIGHT_REPS && !set.isCompleted) {
+            val stepLabel = formatDecimalPtBr(quickWeightStepKg)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.padding(start = 40.dp),
+            ) {
+                TimerAdjustChip("-$stepLabel") {
+                    val next = ((set.weightKg ?: 0.0) - quickWeightStepKg).coerceAtLeast(0.0)
+                    val rounded = kotlin.math.round(next * 100.0) / 100.0
+                    weightText = formatCleanDecimal(rounded)
+                    onUpdateSet(set.copy(weightKg = rounded))
+                }
+                TimerAdjustChip("+$stepLabel") {
+                    val next = ((set.weightKg ?: 0.0) + quickWeightStepKg).coerceAtLeast(0.0)
+                    val rounded = kotlin.math.round(next * 100.0) / 100.0
+                    weightText = formatCleanDecimal(rounded)
+                    onUpdateSet(set.copy(weightKg = rounded))
+                }
+                if (canCopyDown) {
+                    Surface(
+                        onClick = onCopyWeightDown,
+                        shape = RoundedCornerShape(10.dp),
+                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.KeyboardArrowDown,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(14.dp),
+                            )
+                            Text(
+                                text = "Copiar",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                    }
+                }
             }
         }
 

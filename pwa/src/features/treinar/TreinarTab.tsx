@@ -1,12 +1,29 @@
-import { ArrowDown, ArrowUp, Copy, Download, Edit3, Play, Plus, Sparkles, Trash2, Upload } from 'lucide-react';
+import {
+  ArrowDown,
+  ArrowUp,
+  Copy,
+  CopyPlus,
+  Download,
+  Edit3,
+  Flame,
+  Play,
+  Plus,
+  Sparkles,
+  Trash2,
+  Upload,
+} from 'lucide-react';
 import { useMemo, useRef, useState } from 'react';
 import { STARTER_WORKOUT_PRESETS, type StarterPreset } from '../../data/starterTemplates';
 import {
   type ExerciseRecord,
   type TemplateExerciseRecord,
   WORKOUT_CATEGORY_LABELS,
+  type WorkoutSessionRecord,
   type WorkoutTemplateRecord,
 } from '../../domain/models';
+import type { GeneratedWorkoutPlan } from '../../domain/offlineWorkoutGenerator';
+import { computeWeeklyRoutineSummary } from '../../domain/qolCalculators';
+import { AiWorkoutWizardModal } from './AiWorkoutWizardModal';
 import { TemplateEditorModal } from './TemplateEditorModal';
 import {
   exportTemplateToJson,
@@ -17,39 +34,52 @@ import {
 interface TreinarTabProps {
   templates: WorkoutTemplateRecord[];
   templateExercises: TemplateExerciseRecord[];
+  sessions: WorkoutSessionRecord[];
   exercises: ExerciseRecord[];
   defaultRestSec: number;
+  weeklyGoal: number;
+  accessToken: string | null;
   hasActiveSession: boolean;
   onResumeActive: () => void;
   onStartFreeWorkout: () => Promise<void>;
   onStartFromTemplate: (template: WorkoutTemplateRecord) => Promise<void>;
   onSaveTemplate: (template: WorkoutTemplateRecord, items: TemplateExerciseRecord[]) => Promise<void>;
+  onDuplicateTemplate: (template: WorkoutTemplateRecord) => Promise<void>;
   onDeleteTemplate: (templateId: string) => Promise<void>;
   onReorderTemplates: (orderedIds: string[]) => Promise<void>;
   onImportPreset: (preset: StarterPreset) => Promise<void>;
+  onSaveGeneratedPlan: (plan: GeneratedWorkoutPlan) => Promise<void>;
   onImportCustomExercises: (exercises: ExerciseRecord[]) => Promise<void>;
   onToast: (msg: string) => void;
 }
 
+const WEEKDAY_LABELS = ['S', 'T', 'Q', 'Q', 'S', 'S', 'D'];
+
 export function TreinarTab({
   templates,
   templateExercises,
+  sessions,
   exercises,
   defaultRestSec,
+  weeklyGoal,
+  accessToken,
   hasActiveSession,
   onResumeActive,
   onStartFreeWorkout,
   onStartFromTemplate,
   onSaveTemplate,
+  onDuplicateTemplate,
   onDeleteTemplate,
   onReorderTemplates,
   onImportPreset,
+  onSaveGeneratedPlan,
   onImportCustomExercises,
   onToast,
 }: TreinarTabProps) {
   const [editing, setEditing] = useState<WorkoutTemplateRecord | null>(null);
   const [showNew, setShowNew] = useState(false);
   const [showStarters, setShowStarters] = useState(false);
+  const [showAiWizard, setShowAiWizard] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const exercisesById = useMemo(() => new Map(exercises.map((e) => [e.id, e])), [exercises]);
@@ -66,6 +96,11 @@ export function TreinarTab({
     }
     return map;
   }, [templateExercises]);
+
+  const weekly = useMemo(
+    () => computeWeeklyRoutineSummary(sortedTemplates, sessions, weeklyGoal),
+    [sortedTemplates, sessions, weeklyGoal],
+  );
 
   const handleExportJson = (tpl: WorkoutTemplateRecord) => {
     const items = itemsByTemplate.get(tpl.id) ?? [];
@@ -122,11 +157,78 @@ export function TreinarTab({
         </button>
       )}
 
+      {/* Resumo semanal: meta, streak e próximo treino sugerido */}
+      <div className="card stack-sm">
+        <div className="row-between">
+          <div>
+            <div style={{ fontWeight: 800, fontSize: 15 }}>
+              Meta semanal: {weekly.workoutsThisWeek}/{weekly.weeklyGoal} dias
+            </div>
+            <div className="tiny muted row" style={{ gap: 4, marginTop: 2 }}>
+              <Flame size={13} color="var(--dropset)" />
+              <span>
+                Sequência: {weekly.currentWeekStreak} semana(s) (recorde: {weekly.bestWeekStreak})
+              </span>
+            </div>
+          </div>
+          <div className="row" style={{ gap: 4 }} aria-label="Dias treinados na semana">
+            {weekly.trainedWeekdays.map((done, idx) => (
+              <span
+                key={idx}
+                style={{
+                  width: 22,
+                  height: 22,
+                  borderRadius: 999,
+                  fontSize: 10,
+                  fontWeight: 800,
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  background: done ? 'var(--primary)' : 'var(--surface-highest)',
+                  color: done ? 'var(--on-primary)' : 'var(--text-secondary)',
+                }}
+              >
+                {WEEKDAY_LABELS[idx]}
+              </span>
+            ))}
+          </div>
+        </div>
+
+        {weekly.suggestedNextTemplate && !hasActiveSession && (
+          <div
+            className="row-between"
+            style={{
+              padding: '8px 10px',
+              borderRadius: 'var(--radius-sm)',
+              background: 'var(--primary-container)',
+              color: 'var(--on-primary-container)',
+            }}
+          >
+            <div style={{ minWidth: 0, flex: 1 }}>
+              <div className="tiny" style={{ opacity: 0.85, fontWeight: 700 }}>
+                Próximo treino sugerido
+              </div>
+              <div style={{ fontWeight: 800, fontSize: 14, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                {weekly.suggestedNextTemplate.name}
+              </div>
+            </div>
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              onClick={() => void onStartFromTemplate(weekly.suggestedNextTemplate!)}
+            >
+              <Play size={14} />
+              <span>Iniciar agora</span>
+            </button>
+          </div>
+        )}
+      </div>
+
       <div className="card stack-sm">
         <div className="row-between">
           <div>
             <div style={{ fontWeight: 800, fontSize: 16 }}>Começar agora</div>
-            <div className="tiny muted">Inicie livre ou escolha uma ficha abaixo</div>
+            <div className="tiny muted">Inicie livre, gere ou escolha uma ficha</div>
           </div>
           <button type="button" className="btn btn-primary btn-sm" onClick={() => void onStartFreeWorkout()}>
             <Play size={16} />
@@ -134,19 +236,18 @@ export function TreinarTab({
           </button>
         </div>
         <div className="row-wrap">
+          <button type="button" className="btn btn-primary btn-sm" onClick={() => setShowAiWizard(true)}>
+            <Sparkles size={16} />
+            <span>Gerar ficha inteligente</span>
+          </button>
           <button type="button" className="btn btn-tonal btn-sm" onClick={() => setShowNew(true)}>
             <Plus size={16} />
             <span>Nova ficha</span>
           </button>
           <button type="button" className="btn btn-outline btn-sm" onClick={() => setShowStarters((v) => !v)}>
-            <Sparkles size={16} />
             <span>Fichas prontas</span>
           </button>
-          <button
-            type="button"
-            className="btn btn-outline btn-sm"
-            onClick={() => fileInputRef.current?.click()}
-          >
+          <button type="button" className="btn btn-outline btn-sm" onClick={() => fileInputRef.current?.click()}>
             <Upload size={16} />
             <span>Importar JSON</span>
           </button>
@@ -195,7 +296,7 @@ export function TreinarTab({
       {sortedTemplates.length === 0 ? (
         <div className="card empty-state">
           <p style={{ margin: 0 }}>
-            Você ainda não criou fichas. Toque em <strong>Fichas prontas</strong> para importar um treino ABC ou crie sua própria ficha.
+            Você ainda não criou fichas. Toque em <strong>Gerar ficha inteligente</strong> ou <strong>Fichas prontas</strong>.
           </p>
         </div>
       ) : (
@@ -245,6 +346,15 @@ export function TreinarTab({
                     <Play size={16} />
                     <span>Iniciar</span>
                   </button>
+                  <button
+                    type="button"
+                    className="icon-btn"
+                    aria-label="Duplicar ficha"
+                    title="Duplicar ficha"
+                    onClick={() => void onDuplicateTemplate(tpl)}
+                  >
+                    <CopyPlus size={18} />
+                  </button>
                   <button type="button" className="icon-btn" aria-label="Editar ficha" onClick={() => setEditing(tpl)}>
                     <Edit3 size={18} />
                   </button>
@@ -289,6 +399,15 @@ export function TreinarTab({
             setEditing(null);
           }}
           onSave={onSaveTemplate}
+        />
+      )}
+
+      {showAiWizard && (
+        <AiWorkoutWizardModal
+          exercises={exercises}
+          accessToken={accessToken}
+          onClose={() => setShowAiWizard(false)}
+          onSavePlan={onSaveGeneratedPlan}
         />
       )}
     </div>

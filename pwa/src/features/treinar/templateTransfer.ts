@@ -152,6 +152,7 @@ export function importTemplateFromJson(
         externalVideoUrl: null,
         notes: '',
         isCustom: true,
+        isFavorite: false,
         isArchived: false,
         updatedAtEpochMs: nowEpochMs,
       };

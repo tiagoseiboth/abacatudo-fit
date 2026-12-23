@@ -18,5 +18,5 @@
     "resolveJsonModule": true,
     "types": ["vite/client", "vite-plugin-pwa/client", "node"]
   },
-  "include": ["src", "scripts", "e2e", "cloudflare.config.ts"]
+  "include": ["src", "scripts", "e2e", "worker", "cloudflare.config.ts"]
 }

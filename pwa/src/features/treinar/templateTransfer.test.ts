@@ -22,6 +22,7 @@ const bench: ExerciseRecord = {
   externalVideoUrl: null,
   notes: '',
   isCustom: false,
+  isFavorite: false,
   isArchived: false,
   updatedAtEpochMs: 0,
 };
